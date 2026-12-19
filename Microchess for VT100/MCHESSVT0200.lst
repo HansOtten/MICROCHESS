@@ -1,0 +1,2595 @@
+0001   0000             ;***********************************************************************
+0002   0000             ;
+0003   0000             ; MicroChess (c) 1976-2002 Peter Jennings, peterj@benlo.com
+0004   0000             ;
+0005   0000             ; KIM-1 VT100 version 2
+0006   0000             ;
+0007   0000             ; Based on the ASCII version for the Kowalski 6502 simulator with
+0008   0000             ; additions and changes by Lee Davison, from suggested ASCII routines
+0009   0000             ; in the KIM MicroChess programmers notes. That version is posted with
+0010   0000             ; the permission of Peter Jennings.
+0011   0000             ;
+0012   0000             ; VT100 version: Hans Otten, 2026. Version 2 has the screen of the
+0013   0000             ; MicroChess and Usurpator II VT100 versions:
+0014   0000             ;  - 80x24, dark squares with the checkerboard of the DEC graphics,
+0015   0000             ;    white pieces reversed, the player's side at the bottom
+0016   0000             ;  - moves are typed as e2e4 and checked: only legal moves are played
+0017   0000             ;  - castling (e1g1), en passant and promotion (Q, R, B or N, to a
+0018   0000             ;    piece that was captured, like the MicroChess VT100 version)
+0019   0000             ;  - check, checkmate and stalemate are shown for both sides
+0020   0000             ;  - a MicroChess pawn on the last rank becomes a captured piece of its
+0021   0000             ;    own (queen first); with none captured it stays a pawn, as in the
+0022   0000             ;    original
+0023   0000             ;  - the board is drawn once, then only changed squares
+0024   0000             ;  - a spinner shows that MicroChess is thinking
+0025   0000             ;
+0026   0000             ; The MicroChess engine is unchanged, apart from:
+0027   0000             ;  - FIX: the opening book. C (set up) has to put $CC in DIS1, DIS2 and
+0028   0000             ;    DIS3, as in the KIM-1 original: the book starts when DIS3 = $CC.
+0029   0000             ;    The ASCII version cleared DIS2 and DIS3, so the book was never used
+0030   0000             ;  - DIS1-3/BESTP/BESTV/BESTM at $CD-$CF instead of $F9-$FB, which
+0031   0000             ;    belong to the KIM-1 monitor (GETCH/OUTCH use $FD and $FE)
+0032   0000             ;  - CKMATE: LDX BMAXC (LDY in the simulator version)
+0033   0000             ;
+0034   0000             ; Start:    ORIGIN, KIM-1 in TTY mode, terminal 80x24 VT100
+0035   0000             ;
+0036   0000             ; Keys (upper or lower case):
+0037   0000             ;   e2e4 RET  your move            BS   back one key
+0038   0000             ;   N         new game, you play white
+0039   0000             ;   S         swap sides, MicroChess moves (at the start: MicroChess
+0040   0000             ;             plays white, with its opening book)
+0041   0000             ;   R         redraw the screen
+0042   0000             ;   Q         quit to the KIM-1 monitor
+0043   0000             ;
+0044   0000             ;***********************************************************************
+0045   0000             ;
+0046   0000             ;ORIGIN  .EQU    $2000        ;load address, RAM $2000-$33FF
+0047   0000             ORIGIN .EQU    $0200        ;on a KIM-1 with 4K at $0400: RAM $0200-$13FF
+0048   0000             ;
+0049   0000             ; KIM-1 monitor
+0050   0000             ;
+0051   0000             OUTCH   .EQU    $1EA0        ;print A on TTY, changes A
+0052   0000             GETCH   .EQU    $1E5A        ;get char from TTY in A
+0053   0000                                          ;(the KIM-1 echoes the character)
+0054   0000             KIMMON  .EQU    $1C4F        ;monitor START
+0055   0000             ;
+0056   0000             ; page zero variables, MicroChess
+0057   0000             ;
+0058   0000             BOARD   .EQU    $50
+0059   0000             BK      .EQU    $60
+0060   0000             PIECE   .EQU    $B0
+0061   0000             SQUARE  .EQU    $B1
+0062   0000             SP2     .EQU    $B2
+0063   0000             SP1     .EQU    $B3
+0064   0000             INCHEK  .EQU    $B4
+0065   0000             STATE   .EQU    $B5
+0066   0000             MOVEN   .EQU    $B6
+0067   0000             OMOVE   .EQU    $DC
+0068   0000             WCAP0   .EQU    $DD
+0069   0000             COUNT   .EQU    $DE
+0070   0000             BCAP2   .EQU    $DE
+0071   0000             WCAP2   .EQU    $DF
+0072   0000             BCAP1   .EQU    $E0
+0073   0000             WCAP1   .EQU    $E1
+0074   0000             BCAP0   .EQU    $E2
+0075   0000             MOB     .EQU    $E3
+0076   0000             MAXC    .EQU    $E4
+0077   0000             CC      .EQU    $E5
+0078   0000             PCAP    .EQU    $E6
+0079   0000             BMOB    .EQU    $E3
+0080   0000             BMAXC   .EQU    $E4
+0081   0000             BCCX    .EQU    $E5          ;was BCC, a mnemonic
+0082   0000             BMAXP   .EQU    $E6
+0083   0000             XMAXC   .EQU    $E8
+0084   0000             WMOB    .EQU    $EB
+0085   0000             WMAXC   .EQU    $EC
+0086   0000             WCC     .EQU    $ED
+0087   0000             WMAXP   .EQU    $EE
+0088   0000             PMOB    .EQU    $EF
+0089   0000             PMAXC   .EQU    $F0
+0090   0000             PCC     .EQU    $F1
+0091   0000             PCP     .EQU    $F2
+0092   0000             OLDKY   .EQU    $F3
+0093   0000             BESTP   .EQU    $CF          ;was $FB (LED display on the KIM-1)
+0094   0000             BESTV   .EQU    $CE          ;was $FA
+0095   0000             BESTM   .EQU    $CD          ;was $F9
+0096   0000             DIS1    .EQU    $CF          ;$F9-$FF are reserved by the KIM-1
+0097   0000             DIS2    .EQU    $CE          ;monitor
+0098   0000             DIS3    .EQU    $CD
+0099   0000             ;
+0100   0000             ; page zero, display
+0101   0000             ;
+0102   0000             VPTR    .EQU    $DA          ;text pointer, 2 bytes
+0103   0000             ;
+0104   0000             ; page one: the stacks of MicroChess start at $01FF and $01C8 and stay
+0105   0000             ; above $0180
+0106   0000             ;
+0107   0000             SQTAB   .EQU    $0100        ;$0100-$017F: the piece on each square
+0108   0000             ;
+0109   0000             ; screen layout
+0110   0000             ;
+0111   0000             BCOL    .EQU    5            ;board: first column
+0112   0000             BROW    .EQU    3            ;board: first row
+0113   0000             PCOL    .EQU    52           ;panel: first column
+0114   0000             VALX    .EQU    60           ;column of the values in the panel
+0115   0000             ROWYOU  .EQU    6            ;row of "You" (colour)
+0116   0000             ROWLAS  .EQU    9            ;row of "You" (last move)
+0117   0000             ROWMOV  .EQU    12           ;row of "Move"
+0118   0000             ROWKEY  .EQU    15           ;row of "Key"
+0119   0000             ROWST   .EQU    16           ;row of the status text
+0120   0000             ;
+0121   0000             ;***********************************************************************
+0122   0000             ;
+0123   0200                     .ORG    ORIGIN
+0124   0200             ;
+0125   0200 A2 FF       START   LDX     #$FF
+0126   0202 9A                  TXS
+0127   0203 D8                  CLD
+0128   0204 20 AF 02            JSR     NEWVT        ;a new game, the player has white
+0129   0207 4C 2B 02            JMP     VTMAIN
+0130   020A             ;
+0131   020A             ;----------------------------------------------------------------------
+0132   020A             ; CHESS: MicroChess has made its move (GO ends with JMP CHESS)
+0133   020A             ;----------------------------------------------------------------------
+0134   020A             ;
+0135   020A A2 FF       CHESS   LDX     #$FF
+0136   020C 9A                  TXS
+0137   020D D8                  CLD
+0138   020E AD E3 12            LDA     VMODE
+0139   0211 C9 01               CMP     #$01         ;MicroChess was thinking?
+0140   0213 F0 03               BEQ     CH1
+0141   0215 4C 2B 02            JMP     VTMAIN
+0142   0218 20 6E 05    CH1     JSR     CPROMO       ;a pawn on the last rank
+0143   021B 20 A0 05            JSR     WHATMV       ;which move did it make?
+0144   021E A9 00               LDA     #$00
+0145   0220 8D E3 12            STA     VMODE        ;now the player
+0146   0223 8D E5 12            STA     STATUS
+0147   0226 A9 10               LDA     #$10         ;can the player move?
+0148   0228 4C 21 04            JMP     ENDCHK
+0149   022B             ;
+0150   022B             ;----------------------------------------------------------------------
+0151   022B             ; VTMAIN: the player's turn
+0152   022B             ;----------------------------------------------------------------------
+0153   022B             ;
+0154   022B A2 FF       VTMAIN  LDX     #$FF
+0155   022D 9A                  TXS
+0156   022E D8                  CLD
+0157   022F A9 C8               LDA     #$C8         ;move stack, as in the original
+0158   0231 85 B2               STA     SP2
+0159   0233 A9 00               LDA     #$00
+0160   0235 8D E7 12            STA     ENTN
+0161   0238 20 4D 05            JSR     MKTAB
+0162   023B 20 2E 0D    VM1     JSR     SHOWB        ;update the board
+0163   023E 20 7C 0E            JSR     SHOWP        ;and the panel
+0164   0241 20 31 0F    VMKEY   JSR     UPMOVE       ;the move being typed
+0165   0244 20 9C 0F            JSR     VKEY
+0166   0247 C9 4E               CMP     #'N'
+0167   0249 D0 06               BNE     VM2
+0168   024B 20 AF 02            JSR     NEWVT
+0169   024E 4C 2B 02            JMP     VTMAIN
+0170   0251 C9 52       VM2     CMP     #'R'
+0171   0253 D0 06               BNE     VM3
+0172   0255 20 CB 0C            JSR     SCRINI
+0173   0258 4C 3B 02            JMP     VM1
+0174   025B C9 51       VM3     CMP     #'Q'
+0175   025D D0 08               BNE     VM5
+0176   025F A2 00               LDX     #SCLS-STRS
+0177   0261 20 0A 10            JSR     PUTS
+0178   0264 4C 4F 1C            JMP     KIMMON
+0179   0267 AE E3 12    VM5     LDX     VMODE        ;game over: no more moves
+0180   026A F0 03               BEQ     VM6
+0181   026C 4C 80 02            JMP     BADKEY
+0182   026F C9 53       VM6     CMP     #'S'
+0183   0271 D0 03               BNE     VM7
+0184   0273 4C E6 02            JMP     SWAP
+0185   0276 C9 0D       VM7     CMP     #$0D
+0186   0278 D0 03               BNE     VM8
+0187   027A 4C 82 03            JMP     ENTER
+0188   027D 4C 26 03    VM8     JMP     INPUT
+0189   0280             ;
+0190   0280 A9 07       BADKEY  LDA     #$07         ;BEL
+0191   0282 20 F3 0F            JSR     COUT
+0192   0285 4C 41 02            JMP     VMKEY
+0193   0288             ;
+0194   0288             ;----------------------------------------------------------------------
+0195   0288             ; GOVER: the game is over, A = status text
+0196   0288             ;----------------------------------------------------------------------
+0197   0288             ;
+0198   0288 8D E5 12    GOVER   STA     STATUS
+0199   028B A9 02               LDA     #$02
+0200   028D 8D E3 12            STA     VMODE
+0201   0290 4C 2B 02            JMP     VTMAIN
+0202   0293             ;
+0203   0293             ;----------------------------------------------------------------------
+0204   0293             ; NEWGAM: the board as C (set up) in the original: MicroChess plays
+0205   0293             ; white, the opening book starts
+0206   0293             ;----------------------------------------------------------------------
+0207   0293             ;
+0208   0293 A2 1F       NEWGAM  LDX     #$1F         ;32 pieces
+0209   0295 BD 85 12    NG1     LDA     SETW,X
+0210   0298 95 50               STA     BOARD,X
+0211   029A CA                  DEX
+0212   029B 10 F8               BPL     NG1
+0213   029D A9 FF               LDA     #$FF         ;MicroChess white
+0214   029F 8D E2 12            STA     COLOUR
+0215   02A2 A2 1B               LDX     #$1B         ;the opening book
+0216   02A4 86 DC               STX     OMOVE
+0217   02A6 A9 CC               LDA     #$CC         ;FIX: CCC CC CC as in the KIM-1 original,
+0218   02A8 85 CF               STA     DIS1         ;the book starts with DIS3 = $CC
+0219   02AA 85 CE               STA     DIS2
+0220   02AC 85 CD               STA     DIS3
+0221   02AE 60                  RTS
+0222   02AF             ;
+0223   02AF             ;----------------------------------------------------------------------
+0224   02AF             ; NEWVT: a new game, the player has white
+0225   02AF             ;----------------------------------------------------------------------
+0226   02AF             ;
+0227   02AF 20 93 02    NEWVT   JSR     NEWGAM
+0228   02B2 A9 FF               LDA     #$FF         ;E: exchange the sides
+0229   02B4 4D E2 12            EOR     COLOUR
+0230   02B7 8D E2 12            STA     COLOUR
+0231   02BA 20 8D 07            JSR     REVERSE
+0232   02BD 20 4D 05            JSR     MKTAB
+0233   02C0 A9 00               LDA     #$00
+0234   02C2 8D E3 12            STA     VMODE
+0235   02C5 8D E5 12            STA     STATUS
+0236   02C8 A2 1F               LDX     #31
+0237   02CA 9D 15 13    NV1     STA     MOVED,X      ;nothing moved yet
+0238   02CD CA                  DEX
+0239   02CE 10 FA               BPL     NV1
+0240   02D0 A9 01               LDA     #$01
+0241   02D2 8D E6 12            STA     MOVNO
+0242   02D5 A9 FF               LDA     #$FF
+0243   02D7 8D EC 12            STA     EPT          ;no en passant
+0244   02DA 8D EE 12            STA     LPF          ;no moves yet
+0245   02DD 8D F1 12            STA     LCF
+0246   02E0 8D E4 12            STA     FRESH        ;a new game
+0247   02E3 4C CB 0C            JMP     SCRINI
+0248   02E6             ;
+0249   02E6             ;----------------------------------------------------------------------
+0250   02E6             ; SWAP: the S key. MicroChess takes the player's pieces and moves
+0251   02E6             ;----------------------------------------------------------------------
+0252   02E6             ;
+0253   02E6 AD E4 12    SWAP    LDA     FRESH        ;no move made yet?
+0254   02E9 F0 06               BEQ     SW1
+0255   02EB 20 93 02            JSR     NEWGAM       ;MicroChess plays white, with its book
+0256   02EE 4C 12 03            JMP     SW3
+0257   02F1 A9 FF       SW1     LDA     #$FF         ;exchange the sides
+0258   02F3 4D E2 12            EOR     COLOUR
+0259   02F6 8D E2 12            STA     COLOUR
+0260   02F9 20 8D 07            JSR     REVERSE
+0261   02FC A9 FF               LDA     #$FF
+0262   02FE 85 DC               STA     OMOVE        ;not in the book any more
+0263   0300 A2 0F               LDX     #$0F         ;the moved flags change sides too
+0264   0302 BD 15 13    SW2     LDA     MOVED,X
+0265   0305 BC 25 13            LDY     MOVED+$10,X
+0266   0308 9D 25 13            STA     MOVED+$10,X
+0267   030B 98                  TYA
+0268   030C 9D 15 13            STA     MOVED,X
+0269   030F CA                  DEX
+0270   0310 10 F0               BPL     SW2
+0271   0312 20 4D 05    SW3     JSR     MKTAB
+0272   0315 A9 FF               LDA     #$FF
+0273   0317 8D EC 12            STA     EPT
+0274   031A 8D EE 12            STA     LPF
+0275   031D 8D F1 12            STA     LCF
+0276   0320 20 FC 0D            JSR     LABELS       ;the board turns
+0277   0323 4C 53 04            JMP     THINKQ
+0278   0326             ;
+0279   0326             ;----------------------------------------------------------------------
+0280   0326             ; INPUT: the move is typed as e2e4 in ENTBUF, ENTN counts the keys
+0281   0326             ;----------------------------------------------------------------------
+0282   0326             ;
+0283   0326 C9 08       INPUT   CMP     #$08         ;BS
+0284   0328 F0 08               BEQ     IN0
+0285   032A C9 5F               CMP     #$5F         ;DEL (changed by VKEY)
+0286   032C F0 04               BEQ     IN0
+0287   032E C9 1B               CMP     #$1B         ;ESC
+0288   0330 D0 0B               BNE     IN1
+0289   0332 AE E7 12    IN0     LDX     ENTN
+0290   0335 F0 48               BEQ     IN9
+0291   0337 CE E7 12            DEC     ENTN
+0292   033A 4C 6D 03            JMP     INOK
+0293   033D AE E7 12    IN1     LDX     ENTN
+0294   0340 E0 04               CPX     #$04         ;a whole move typed: start again
+0295   0342 D0 02               BNE     IN2
+0296   0344 A2 00               LDX     #$00
+0297   0346 8D 09 13    IN2     STA     TMP
+0298   0349 8A                  TXA
+0299   034A 29 01               AND     #$01
+0300   034C D0 0D               BNE     IN3
+0301   034E AD 09 13            LDA     TMP          ;a letter A-H
+0302   0351 C9 41               CMP     #'A'
+0303   0353 90 2A               BCC     IN9
+0304   0355 C9 49               CMP     #'I'
+0305   0357 B0 26               BCS     IN9
+0306   0359 90 0B               BCC     IN4
+0307   035B AD 09 13    IN3     LDA     TMP          ;a digit 1-8
+0308   035E C9 31               CMP     #'1'
+0309   0360 90 1D               BCC     IN9
+0310   0362 C9 39               CMP     #'9'
+0311   0364 B0 19               BCS     IN9
+0312   0366 9D E8 12    IN4     STA     ENTBUF,X
+0313   0369 E8                  INX
+0314   036A 8E E7 12            STX     ENTN
+0315   036D AD E5 12    INOK    LDA     STATUS       ;"not possible" goes away
+0316   0370 C9 59               CMP     #STILL-STTAB
+0317   0372 D0 08               BNE     INOK1
+0318   0374 A9 00               LDA     #$00
+0319   0376 8D E5 12            STA     STATUS
+0320   0379 20 AC 0E            JSR     SHOWST
+0321   037C 4C 41 02    INOK1   JMP     VMKEY
+0322   037F 4C 80 02    IN9     JMP     BADKEY
+0323   0382             ;
+0324   0382             ;----------------------------------------------------------------------
+0325   0382             ; ENTER: RETURN, check and make the player's move
+0326   0382             ;----------------------------------------------------------------------
+0327   0382             ;
+0328   0382 AD E7 12    ENTER   LDA     ENTN
+0329   0385 C9 04               CMP     #$04
+0330   0387 D0 F6               BNE     IN9
+0331   0389 A2 00               LDX     #$00         ;from square
+0332   038B 20 66 0C            JSR     TYPSQ
+0333   038E 8D F4 12            STA     LF
+0334   0391 A2 02               LDX     #$02         ;to square
+0335   0393 20 66 0C            JSR     TYPSQ
+0336   0396 8D F5 12            STA     LT
+0337   0399 A9 10               LDA     #$10         ;the player's side
+0338   039B 8D F3 12            STA     LSIDE
+0339   039E 20 4D 05            JSR     MKTAB
+0340   03A1 20 59 09            JSR     LEGAL
+0341   03A4 B0 0D               BCS     EN1
+0342   03A6 A9 59               LDA     #STILL-STTAB ;not possible
+0343   03A8 8D E5 12            STA     STATUS
+0344   03AB A9 07               LDA     #$07
+0345   03AD 20 F3 0F            JSR     COUT
+0346   03B0 4C 2B 02            JMP     VTMAIN
+0347   03B3 A9 00       EN1     LDA     #$00
+0348   03B5 8D 06 13            STA     PROIDX
+0349   03B8 AD F7 12            LDA     LTYPE        ;a pawn to the last rank?
+0350   03BB C9 08               CMP     #$08
+0351   03BD 90 52               BCC     EN5
+0352   03BF AD F5 12            LDA     LT
+0353   03C2 29 70               AND     #$70
+0354   03C4 D0 4B               BNE     EN5
+0355   03C6 A2 17               LDX     #$17         ;any captured piece?
+0356   03C8 B5 50       EN2     LDA     BOARD,X
+0357   03CA C9 CC               CMP     #$CC
+0358   03CC F0 0D               BEQ     EN3
+0359   03CE CA                  DEX
+0360   03CF E0 11               CPX     #$11
+0361   03D1 B0 F5               BCS     EN2
+0362   03D3 A9 83               LDA     #STNOP-STTAB ;no: not possible
+0363   03D5 8D E5 12            STA     STATUS
+0364   03D8 4C 2B 02            JMP     VTMAIN
+0365   03DB A9 6B       EN3     LDA     #STPRO-STTAB ;ask for the piece
+0366   03DD 8D E5 12            STA     STATUS
+0367   03E0 20 AC 0E            JSR     SHOWST
+0368   03E3 20 9C 0F    EN3A    JSR     VKEY
+0369   03E6 A2 03               LDX     #$03
+0370   03E8 DD 84 10    EN3B    CMP     PROKEY,X
+0371   03EB F0 05               BEQ     EN3C
+0372   03ED CA                  DEX
+0373   03EE 10 F8               BPL     EN3B
+0374   03F0 30 14               BMI     EN3E
+0375   03F2 BD 88 10    EN3C    LDA     PROFST,X     ;first index of this piece
+0376   03F5 AA                  TAX
+0377   03F6 B5 50       EN3D    LDA     BOARD,X      ;captured?
+0378   03F8 C9 CC               CMP     #$CC
+0379   03FA F0 12               BEQ     EN4
+0380   03FC E8                  INX
+0381   03FD 8A                  TXA
+0382   03FE 29 01               AND     #$01         ;Q: one, R B N: two
+0383   0400 F0 04               BEQ     EN3E
+0384   0402 E0 18               CPX     #$18
+0385   0404 90 F0               BCC     EN3D
+0386   0406 A9 07       EN3E    LDA     #$07         ;not possible: BEL
+0387   0408 20 F3 0F            JSR     COUT
+0388   040B 4C E3 03            JMP     EN3A
+0389   040E 8E 06 13    EN4     STX     PROIDX
+0390   0411 A9 00       EN5     LDA     #$00
+0391   0413 8D E5 12            STA     STATUS
+0392   0416 8D E7 12            STA     ENTN
+0393   0419 20 84 04            JSR     DOMOVE       ;make the move
+0394   041C A9 00               LDA     #$00         ;can MicroChess move?
+0395   041E 4C 21 04            JMP     ENDCHK
+0396   0421             ;
+0397   0421             ;----------------------------------------------------------------------
+0398   0421             ; ENDCHK: can side A ($00 MicroChess, $10 player) move? If not: mate
+0399   0421             ; or stalemate. Then MicroChess thinks, or the player
+0400   0421             ;----------------------------------------------------------------------
+0401   0421             ;
+0402   0421 8D F3 12    ENDCHK  STA     LSIDE
+0403   0424 20 4D 05            JSR     MKTAB
+0404   0427 20 34 0C            JSR     ANYMOV
+0405   042A B0 15               BCS     EC3
+0406   042C 20 8E 0B            JSR     KINCHK       ;no moves: in check?
+0407   042F 90 0B               BCC     EC1
+0408   0431 A9 07               LDA     #STLOS-STTAB ;the player is mated
+0409   0433 AE F3 12            LDX     LSIDE
+0410   0436 D0 06               BNE     EC2
+0411   0438 A9 22               LDA     #STWIN-STTAB ;MicroChess is mated
+0412   043A D0 02               BNE     EC2
+0413   043C A9 35       EC1     LDA     #STPAT-STTAB ;stalemate
+0414   043E 4C 88 02    EC2     JMP     GOVER
+0415   0441 AD F3 12    EC3     LDA     LSIDE
+0416   0444 F0 0D               BEQ     THINKQ
+0417   0446 20 8E 0B            JSR     KINCHK       ;the player is in check?
+0418   0449 90 05               BCC     EC4
+0419   044B A9 01               LDA     #STCHK-STTAB
+0420   044D 8D E5 12            STA     STATUS
+0421   0450 4C 2B 02    EC4     JMP     VTMAIN
+0422   0453             ;
+0423   0453             ;----------------------------------------------------------------------
+0424   0453             ; THINKQ: MicroChess makes its move: P in the original. GO ends with
+0425   0453             ; JMP CHESS, or returns when MicroChess gives up
+0426   0453             ;----------------------------------------------------------------------
+0427   0453             ;
+0428   0453 A9 00       THINKQ  LDA     #$00
+0429   0455 8D E4 12            STA     FRESH
+0430   0458 20 4D 05            JSR     MKTAB
+0431   045B A2 1F               LDX     #$1F         ;save the squares of the pieces
+0432   045D B5 50       TQ1     LDA     BOARD,X
+0433   045F 9D 35 13            STA     SNAP,X
+0434   0462 CA                  DEX
+0435   0463 10 F8               BPL     TQ1
+0436   0465 20 2E 0D            JSR     SHOWB
+0437   0468 A9 00               LDA     #$00
+0438   046A 8D E5 12            STA     STATUS
+0439   046D 20 AC 0E            JSR     SHOWST
+0440   0470 20 8D 0F            JSR     BUSY
+0441   0473 A9 01               LDA     #$01
+0442   0475 8D E3 12            STA     VMODE
+0443   0478 A9 C8               LDA     #$C8         ;move stack
+0444   047A 85 B2               STA     SP2
+0445   047C 20 A3 08            JSR     GO
+0446   047F A9 47               LDA     #STRES-STTAB ;no move: MicroChess resigns
+0447   0481 4C 88 02            JMP     GOVER
+0448   0484             ;
+0449   0484             ;----------------------------------------------------------------------
+0450   0484             ; DOMOVE: make the player's move LF - LT with MicroChess MOVE, castling
+0451   0484             ; and en passant as two moves, promotion: a captured piece comes back
+0452   0484             ;----------------------------------------------------------------------
+0453   0484             ;
+0454   0484 AD F6 12    DOMOVE  LDA     LIDX
+0455   0487 29 0F               AND     #$0F
+0456   0489 D0 42               BNE     DM1
+0457   048B AD F5 12            LDA     LT           ;the king two squares: castling
+0458   048E 38                  SEC
+0459   048F ED F4 12            SBC     LF
+0460   0492 C9 02               CMP     #$02
+0461   0494 F0 14               BEQ     DMKS
+0462   0496 C9 FE               CMP     #$FE
+0463   0498 D0 4F               BNE     DM3
+0464   049A AD F4 12            LDA     LF           ;the rook from the corner to the square
+0465   049D 29 70               AND     #$70         ;the king passed
+0466   049F 8D 07 13            STA     MVF
+0467   04A2 AD F4 12            LDA     LF
+0468   04A5 38                  SEC
+0469   04A6 E9 01               SBC     #$01
+0470   04A8 D0 0E               BNE     DMCA         ;(JMP)
+0471   04AA AD F4 12    DMKS    LDA     LF
+0472   04AD 09 07               ORA     #$07
+0473   04AF 8D 07 13            STA     MVF
+0474   04B2 AD F4 12            LDA     LF
+0475   04B5 18                  CLC
+0476   04B6 69 01               ADC     #$01
+0477   04B8 8D 08 13    DMCA    STA     MVT
+0478   04BB 20 2D 05            JSR     MOVPC        ;the king
+0479   04BE AD 07 13            LDA     MVF
+0480   04C1 8D F4 12            STA     LF
+0481   04C4 AD 08 13            LDA     MVT
+0482   04C7 8D F5 12            STA     LT
+0483   04CA 4C E9 04            JMP     DM3          ;then the rook
+0484   04CD AD FB 12    DM1     LDA     EPV          ;en passant: first take the pawn
+0485   04D0 30 17               BMI     DM3
+0486   04D2 AD F5 12            LDA     LT
+0487   04D5 48                  PHA
+0488   04D6 AD FB 12            LDA     EPV
+0489   04D9 8D F5 12            STA     LT
+0490   04DC 20 2D 05            JSR     MOVPC
+0491   04DF AD FB 12            LDA     EPV
+0492   04E2 8D F4 12            STA     LF
+0493   04E5 68                  PLA
+0494   04E6 8D F5 12            STA     LT
+0495   04E9 20 2D 05    DM3     JSR     MOVPC        ;the move
+0496   04EC AE 06 13            LDX     PROIDX       ;promotion?
+0497   04EF F0 14               BEQ     DM4
+0498   04F1 AD F5 12            LDA     LT           ;the piece to the square
+0499   04F4 95 50               STA     BOARD,X
+0500   04F6 A9 01               LDA     #$01         ;a new piece: no castling with it
+0501   04F8 9D 15 13            STA     MOVED,X
+0502   04FB AE F6 12            LDX     LIDX         ;the pawn off the board
+0503   04FE A9 CC               LDA     #$CC
+0504   0500 95 50               STA     BOARD,X
+0505   0502 20 4D 05            JSR     MKTAB
+0506   0505 A9 FF       DM4     LDA     #$FF
+0507   0507 8D EC 12            STA     EPT
+0508   050A AD F5 12            LDA     LT           ;the to square, for the opening book
+0509   050D 85 CD               STA     DIS3
+0510   050F AE F7 12            LDX     LTYPE        ;remember the move for the panel
+0511   0512 BD 8C 10            LDA     PTYPE,X
+0512   0515 8D ED 12            STA     LPP
+0513   0518 AD F8 12            LDA     LTYPE+1
+0514   051B 8D EE 12            STA     LPF
+0515   051E AD F9 12            LDA     LTYPE+2
+0516   0521 8D EF 12            STA     LPT
+0517   0524 AD E2 12            LDA     COLOUR       ;black moved: next move number
+0518   0527 F0 03               BEQ     DM5
+0519   0529 EE E6 12            INC     MOVNO
+0520   052C 60          DM5     RTS
+0521   052D             ;
+0522   052D             ;  MOVPC: move the piece on LF to LT (capture what is there)
+0523   052D             ;
+0524   052D 20 4D 05    MOVPC   JSR     MKTAB
+0525   0530 AE F4 12            LDX     LF
+0526   0533 BD 00 01            LDA     SQTAB,X
+0527   0536 85 B0               STA     PIECE
+0528   0538 AA                  TAX
+0529   0539 A9 01               LDA     #$01         ;it has moved
+0530   053B 9D 15 13            STA     MOVED,X
+0531   053E AD F5 12            LDA     LT
+0532   0541 85 B1               STA     SQUARE
+0533   0543 A9 C8               LDA     #$C8
+0534   0545 85 B2               STA     SP2
+0535   0547 20 27 08            JSR     MOVE
+0536   054A 4C 4D 05            JMP     MKTAB
+0537   054D             ;
+0538   054D             ;----------------------------------------------------------------------
+0539   054D             ; MKTAB: the square table SQTAB, the piece (0-31) on each square, $FF
+0540   054D             ; empty. Captured pieces ($CC, or $AB after REVERSE) are set to $CC
+0541   054D             ;----------------------------------------------------------------------
+0542   054D             ;
+0543   054D A9 FF       MKTAB   LDA     #$FF
+0544   054F A2 7F               LDX     #$7F
+0545   0551 9D 00 01    MK1     STA     SQTAB,X
+0546   0554 CA                  DEX
+0547   0555 10 FA               BPL     MK1
+0548   0557 A2 1F               LDX     #$1F
+0549   0559 B5 50       MK2     LDA     BOARD,X
+0550   055B A8                  TAY
+0551   055C 29 88               AND     #$88
+0552   055E F0 06               BEQ     MK3
+0553   0560 A9 CC               LDA     #$CC         ;captured
+0554   0562 95 50               STA     BOARD,X
+0555   0564 D0 04               BNE     MK4
+0556   0566 8A          MK3     TXA
+0557   0567 99 00 01            STA     SQTAB,Y
+0558   056A CA          MK4     DEX
+0559   056B 10 EC               BPL     MK2
+0560   056D 60                  RTS
+0561   056E             ;
+0562   056E             ;----------------------------------------------------------------------
+0563   056E             ; CPROMO: a pawn of MicroChess on the last rank becomes a captured
+0564   056E             ; piece of its own, the queen first
+0565   056E             ;----------------------------------------------------------------------
+0566   056E             ;
+0567   056E 20 4D 05    CPROMO  JSR     MKTAB
+0568   0571 A2 0F               LDX     #$0F
+0569   0573 B5 50       CP1     LDA     BOARD,X      ;a pawn on rank 7?
+0570   0575 C9 CC               CMP     #$CC
+0571   0577 F0 1F               BEQ     CP4
+0572   0579 29 70               AND     #$70
+0573   057B C9 70               CMP     #$70
+0574   057D D0 19               BNE     CP4
+0575   057F A0 01               LDY     #$01         ;a captured piece: Q R R B B N N
+0576   0581 B9 50 00    CP2     LDA     BOARD,Y
+0577   0584 C9 CC               CMP     #$CC
+0578   0586 F0 07               BEQ     CP3
+0579   0588 C8                  INY
+0580   0589 C0 08               CPY     #$08
+0581   058B 90 F4               BCC     CP2
+0582   058D B0 09               BCS     CP4          ;none: it stays a pawn
+0583   058F B5 50       CP3     LDA     BOARD,X
+0584   0591 99 50 00            STA     BOARD,Y
+0585   0594 A9 CC               LDA     #$CC
+0586   0596 95 50               STA     BOARD,X
+0587   0598 CA          CP4     DEX
+0588   0599 E0 08               CPX     #$08
+0589   059B B0 D6               BCS     CP1
+0590   059D 4C 4D 05            JMP     MKTAB
+0591   05A0             ;
+0592   05A0             ;----------------------------------------------------------------------
+0593   05A0             ; WHATMV: find the move MicroChess made, compare with SNAP
+0594   05A0             ;----------------------------------------------------------------------
+0595   05A0             ;
+0596   05A0 A9 FF       WHATMV  LDA     #$FF
+0597   05A2 8D EC 12            STA     EPT
+0598   05A5 8D F1 12            STA     LCF
+0599   05A8 A2 0F               LDX     #$0F
+0600   05AA B5 50       WM1     LDA     BOARD,X      ;a piece of MicroChess that moved
+0601   05AC DD 35 13            CMP     SNAP,X
+0602   05AF F0 1B               BEQ     WM3
+0603   05B1 C9 CC               CMP     #$CC         ;a pawn that became a piece
+0604   05B3 F0 17               BEQ     WM3
+0605   05B5 A9 01               LDA     #$01
+0606   05B7 9D 15 13            STA     MOVED,X
+0607   05BA BD 35 13            LDA     SNAP,X
+0608   05BD C9 CC               CMP     #$CC         ;a piece back: promotion
+0609   05BF F0 0B               BEQ     WM3
+0610   05C1 8E F0 12            STX     LCP
+0611   05C4 8D F1 12            STA     LCF
+0612   05C7 B5 50               LDA     BOARD,X
+0613   05C9 8D F2 12            STA     LCT
+0614   05CC CA          WM3     DEX
+0615   05CD 10 DB               BPL     WM1
+0616   05CF A2 0F               LDX     #$0F         ;a promotion: from the pawn's square
+0617   05D1 BD 35 13    WM4     LDA     SNAP,X
+0618   05D4 C9 CC               CMP     #$CC
+0619   05D6 D0 09               BNE     WM5
+0620   05D8 B5 50               LDA     BOARD,X
+0621   05DA C9 CC               CMP     #$CC
+0622   05DC F0 03               BEQ     WM5
+0623   05DE 8D F2 12            STA     LCT          ;the new piece
+0624   05E1 CA          WM5     DEX
+0625   05E2 10 ED               BPL     WM4
+0626   05E4 A2 0F               LDX     #$0F
+0627   05E6 B5 50       WM6     LDA     BOARD,X      ;the pawn went off the board
+0628   05E8 C9 CC               CMP     #$CC
+0629   05EA D0 11               BNE     WM7
+0630   05EC BD 35 13            LDA     SNAP,X
+0631   05EF C9 CC               CMP     #$CC
+0632   05F1 F0 0A               BEQ     WM7
+0633   05F3 E0 08               CPX     #$08
+0634   05F5 90 06               BCC     WM7
+0635   05F7 8D F1 12            STA     LCF
+0636   05FA 8E F0 12            STX     LCP
+0637   05FD CA          WM7     DEX
+0638   05FE 10 E6               BPL     WM6
+0639   0600 AD F0 12            LDA     LCP          ;a pawn two squares forward?
+0640   0603 C9 08               CMP     #$08
+0641   0605 90 14               BCC     WM8
+0642   0607 AD F2 12            LDA     LCT
+0643   060A 38                  SEC
+0644   060B ED F1 12            SBC     LCF
+0645   060E C9 20               CMP     #$20
+0646   0610 D0 09               BNE     WM8
+0647   0612 AD F1 12            LDA     LCF          ;en passant square for the player
+0648   0615 18                  CLC
+0649   0616 69 10               ADC     #$10
+0650   0618 8D EC 12            STA     EPT
+0651   061B AD F0 12    WM8     LDA     LCP
+0652   061E 29 0F               AND     #$0F
+0653   0620 AA                  TAX
+0654   0621 BD 8C 10            LDA     PTYPE,X
+0655   0624 8D F0 12            STA     LCP
+0656   0627 AD E2 12            LDA     COLOUR       ;black moved: next move number
+0657   062A D0 03               BNE     WM9
+0658   062C EE E6 12            INC     MOVNO
+0659   062F 60          WM9     RTS
+0660   0630             ;
+0661   0630             ;***********************************************************************
+0662   0630             ;
+0663   0630             ;       THE MICROCHESS ENGINE
+0664   0630             ;
+0665   0630             ;***********************************************************************
+0666   0630             ;
+0667   0630             ;       THE ROUTINE JANUS DIRECTS THE
+0668   0630             ;       ANALYSIS BY DETERMINING WHAT
+0669   0630             ;       SHOULD OCCUR AFTER EACH MOVE
+0670   0630             ;       GENERATED BY GNM
+0671   0630             ;
+0672   0630 A6 B5       JANUS   LDX     STATE
+0673   0632 30 5C               BMI     NOCOUNT
+0674   0634             ;
+0675   0634             ;       THIS ROUTINE COUNTS OCCURRENCES
+0676   0634             ;       IT DEPENDS UPON STATE TO INDEX
+0677   0634             ;       THE CORRECT COUNTERS
+0678   0634             ;
+0679   0634 A5 B0       COUNTS  LDA     PIECE
+0680   0636 F0 08               BEQ     OVER         ;IF STATE=8
+0681   0638 E0 08               CPX     #$08         ;DO NOT COUNT
+0682   063A D0 04               BNE     OVER         ;BLK MAX CAP
+0683   063C C5 E6               CMP     BMAXP        ;MOVES FOR
+0684   063E F0 2E               BEQ     XRT          ;WHITE
+0685   0640             ;
+0686   0640 F6 E3       OVER    INC     MOB,X        ;MOBILITY
+0687   0642 C9 01               CMP     #$01         ;+ QUEEN
+0688   0644 D0 02               BNE     NOQ          ;FOR TWO
+0689   0646 F6 E3               INC     MOB,X
+0690   0648             ;
+0691   0648 50 1E       NOQ     BVC     NOCAP
+0692   064A A0 0F               LDY     #$0F         ;CALCULATE
+0693   064C A5 B1               LDA     SQUARE       ;POINTS
+0694   064E D9 60 00    ELOOP   CMP     BK,Y         ;CAPTURED
+0695   0651 F0 03               BEQ     FOUN         ;BY THIS
+0696   0653 88                  DEY                  ;MOVE
+0697   0654 10 F8               BPL     ELOOP
+0698   0656 B9 B6 12    FOUN    LDA     POINTS,Y
+0699   0659 D5 E4               CMP     MAXC,X
+0700   065B 90 04               BCC     LESS         ;SAVE IF
+0701   065D 94 E6               STY     PCAP,X       ;BEST THIS
+0702   065F 95 E4               STA     MAXC,X       ;STATE
+0703   0661             ;
+0704   0661 18          LESS    CLC
+0705   0662 08                  PHP                  ;ADD TO
+0706   0663 75 E5               ADC     CC,X         ;CAPTURE
+0707   0665 95 E5               STA     CC,X         ;COUNTS
+0708   0667 28                  PLP
+0709   0668             ;
+0710   0668 E0 04       NOCAP   CPX     #$04
+0711   066A F0 03               BEQ     ON4
+0712   066C 30 31               BMI     TREE         ;(=00 ONLY)
+0713   066E 60          XRT     RTS
+0714   066F             ;
+0715   066F             ;       GENERATE FURTHER MOVES FOR COUNT
+0716   066F             ;       AND ANALYSIS
+0717   066F             ;
+0718   066F A5 E8       ON4     LDA     XMAXC        ;SAVE ACTUAL
+0719   0671 85 DD               STA     WCAP0        ;CAPTURE
+0720   0673 A9 00               LDA     #$00         ;STATE=0
+0721   0675 85 B5               STA     STATE
+0722   0677 20 27 08            JSR     MOVE         ;GENERATE
+0723   067A 20 8D 07            JSR     REVERSE      ;IMMEDIATE
+0724   067D 20 DB 06            JSR     GNMZ         ;REPLY MOVES
+0725   0680 20 8D 07            JSR     REVERSE
+0726   0683             ;
+0727   0683 A9 08               LDA     #$08         ;STATE=8
+0728   0685 85 B5               STA     STATE        ;GENERATE
+0729   0687 20 E4 06            JSR     GNM          ;CONTINUATION
+0730   068A 20 0D 08            JSR     UMOVE        ;MOVES
+0731   068D             ;
+0732   068D 4C F3 08            JMP     STRATGY      ;FINAL EVALUATION
+0733   0690 E0 F9       NOCOUNT CPX     #$F9
+0734   0692 D0 0B               BNE     TREE
+0735   0694             ;
+0736   0694             ;       DETERMINE IF THE KING CAN BE
+0737   0694             ;       TAKEN, USED BY CHKCHK
+0738   0694             ;
+0739   0694 A5 60               LDA     BK           ;IS KING
+0740   0696 C5 B1               CMP     SQUARE       ;IN CHECK?
+0741   0698 D0 04               BNE     RETJ         ;SET INCHEK=0
+0742   069A A9 00               LDA     #$00         ;IF IT IS
+0743   069C 85 B4               STA     INCHEK
+0744   069E 60          RETJ    RTS
+0745   069F             ;
+0746   069F             ;       IF A PIECE HAS BEEN CAPTURED BY
+0747   069F             ;       A TRIAL MOVE, GENERATE REPLIES &
+0748   069F             ;       EVALUATE THE EXCHANGE GAIN/LOSS
+0749   069F             ;
+0750   069F 50 FD       TREE    BVC     RETJ         ;NO CAP
+0751   06A1 A0 07               LDY     #$07         ;(PIECES)
+0752   06A3 A5 B1               LDA     SQUARE
+0753   06A5 D9 60 00    LOOPX   CMP     BK,Y
+0754   06A8 F0 05               BEQ     FOUNX
+0755   06AA 88                  DEY
+0756   06AB F0 F1               BEQ     RETJ         ;(KING)
+0757   06AD 10 F6               BPL     LOOPX        ;SAVE
+0758   06AF B9 B6 12    FOUNX   LDA     POINTS,Y     ;BEST CAP
+0759   06B2 D5 E2               CMP     BCAP0,X      ;AT THIS
+0760   06B4 90 02               BCC     NOMAX        ;LEVEL
+0761   06B6 95 E2               STA     BCAP0,X
+0762   06B8 C6 B5       NOMAX   DEC     STATE
+0763   06BA A9 FB               LDA     #$FB         ;IF STATE=FB
+0764   06BC C5 B5               CMP     STATE        ;TIME TO TURN
+0765   06BE F0 03               BEQ     UPTREE       ;AROUND
+0766   06C0 20 01 08            JSR     GENRM        ;GENERATE FURTHER
+0767   06C3 E6 B5       UPTREE  INC     STATE        ;CAPTURES
+0768   06C5 60                  RTS
+0769   06C6             ;
+0770   06C6 A5 CD       DISP3   LDA     DIS3         ;get position
+0771   06C8 2C                  .BYTE   $2C          ;make next LDA into BIT xxxx
+0772   06C9 A5 CE       DISP2   LDA     DIS2         ;get position
+0773   06CB A2 1F               LDX     #$1F
+0774   06CD D5 50       SEARCH  CMP     BOARD,X      ;compare with this piece's position
+0775   06CF             ;       LDA     BOARD,X
+0776   06CF             ;       CMP     DIS2
+0777   06CF F0 05               BEQ     HERE         ;DISPLAY
+0778   06D1 CA                  DEX                  ;PIECE AT
+0779   06D2 10 F9               BPL     SEARCH       ;FROM
+0780   06D4 A2 BB               LDX     #$BB         ;blank square if no matching piece
+0781   06D6 86 CF       HERE    STX     DIS1         ;SQUARE
+0782   06D8 86 B0               STX     PIECE
+0783   06DA 60                  RTS
+0784   06DB             ;
+0785   06DB             ;       GENERATE ALL MOVES FOR ONE
+0786   06DB             ;       SIDE, CALL JANUS AFTER EACH
+0787   06DB             ;       ONE FOR NEXT STEP
+0788   06DB             ;
+0789   06DB A2 10       GNMZ    LDX     #$10         ;CLEAR
+0790   06DD A9 00       GNMX    LDA     #$00         ;COUNTERS
+0791   06DF 95 DE       CLEAR   STA     COUNT,X
+0792   06E1 CA                  DEX
+0793   06E2 10 FB               BPL     CLEAR
+0794   06E4             ;
+0795   06E4 A9 10       GNM     LDA     #$10         ;SET UP
+0796   06E6 85 B0               STA     PIECE        ;PIECE
+0797   06E8 C6 B0       NEWP    DEC     PIECE        ;NEW PIECE
+0798   06EA 10 01               BPL     NEX          ;ALL DONE?
+0799   06EC 60                  RTS                  ;-YES
+0800   06ED             ;
+0801   06ED 20 FA 07    NEX     JSR     RESET        ;READY
+0802   06F0 A4 B0               LDY     PIECE        ;GET PIECE
+0803   06F2 A2 08               LDX     #$08
+0804   06F4 86 B6               STX     MOVEN        ;COMMON START
+0805   06F6 C0 08               CPY     #$08         ;WHAT IS IT?
+0806   06F8 10 41               BPL     PAWN         ;PAWN
+0807   06FA C0 06               CPY     #$06
+0808   06FC 10 2E               BPL     KNIGHT       ;KNIGHT
+0809   06FE C0 04               CPY     #$04
+0810   0700 10 1F               BPL     BISHOP       ;BISHOP
+0811   0702 C0 01               CPY     #$01
+0812   0704 F0 09               BEQ     QUEEN        ;QUEEN
+0813   0706 10 0E               BPL     ROOK         ;ROOK
+0814   0708             ;
+0815   0708 20 69 07    KING    JSR     SNGMV        ;MUST BE KING!
+0816   070B D0 FB               BNE     KING         ;MOVES
+0817   070D F0 D9               BEQ     NEWP         ;8 TO 1
+0818   070F 20 77 07    QUEEN   JSR     LINE
+0819   0712 D0 FB               BNE     QUEEN        ;MOVES
+0820   0714 F0 D2               BEQ     NEWP         ;8 TO 1
+0821   0716             ;
+0822   0716 A2 04       ROOK    LDX     #$04
+0823   0718 86 B6               STX     MOVEN        ;MOVES
+0824   071A 20 77 07    AGNR    JSR     LINE         ;4 TO 1
+0825   071D D0 FB               BNE     AGNR
+0826   071F F0 C7               BEQ     NEWP
+0827   0721             ;
+0828   0721 20 77 07    BISHOP  JSR     LINE
+0829   0724 A5 B6               LDA     MOVEN        ;MOVES
+0830   0726 C9 04               CMP     #$04         ;8 TO 5
+0831   0728 D0 F7               BNE     BISHOP
+0832   072A F0 BC               BEQ     NEWP
+0833   072C             ;
+0834   072C A2 10       KNIGHT  LDX     #$10
+0835   072E 86 B6               STX     MOVEN        ;MOVES
+0836   0730 20 69 07    AGNN    JSR     SNGMV        ;16 TO 9
+0837   0733 A5 B6               LDA     MOVEN
+0838   0735 C9 08               CMP     #$08
+0839   0737 D0 F7               BNE     AGNN
+0840   0739 F0 AD               BEQ     NEWP
+0841   073B             ;
+0842   073B A2 06       PAWN    LDX     #$06
+0843   073D 86 B6               STX     MOVEN
+0844   073F 20 A5 07    P1      JSR     CMOVE        ;RIGHT CAP?
+0845   0742 50 05               BVC     P2
+0846   0744 30 03               BMI     P2
+0847   0746 20 30 06            JSR     JANUS        ;YES
+0848   0749 20 FA 07    P2      JSR     RESET
+0849   074C C6 B6               DEC     MOVEN        ;LEFT CAP?
+0850   074E A5 B6               LDA     MOVEN
+0851   0750 C9 05               CMP     #$05
+0852   0752 F0 EB               BEQ     P1
+0853   0754 20 A5 07    P3      JSR     CMOVE        ;AHEAD
+0854   0757 70 8F               BVS     NEWP         ;ILLEGAL
+0855   0759 30 8D               BMI     NEWP
+0856   075B 20 30 06            JSR     JANUS
+0857   075E A5 B1               LDA     SQUARE       ;GETS TO
+0858   0760 29 F0               AND     #$F0         ;3RD RANK?
+0859   0762 C9 20               CMP     #$20
+0860   0764 F0 EE               BEQ     P3           ;DO DOUBLE
+0861   0766 4C E8 06            JMP     NEWP
+0862   0769             ;
+0863   0769             ;       CALCULATE SINGLE STEP MOVES
+0864   0769             ;       FOR K,N
+0865   0769             ;
+0866   0769 20 A5 07    SNGMV   JSR     CMOVE        ;CALC MOVE
+0867   076C 30 03               BMI     ILL1         ;-IF LEGAL
+0868   076E 20 30 06            JSR     JANUS        ;-EVALUATE
+0869   0771 20 FA 07    ILL1    JSR     RESET
+0870   0774 C6 B6               DEC     MOVEN
+0871   0776 60                  RTS
+0872   0777             ;
+0873   0777             ;       CALCULATE ALL MOVES DOWN A
+0874   0777             ;       STRAIGHT LINE FOR Q,B,R
+0875   0777             ;
+0876   0777 20 A5 07    LINE    JSR     CMOVE        ;CALC MOVE
+0877   077A 90 02               BCC     OVL          ;NO CHK
+0878   077C 50 F9               BVC     LINE         ;NOCAP
+0879   077E 30 07       OVL     BMI     ILL          ;RETURN
+0880   0780 08                  PHP
+0881   0781 20 30 06            JSR     JANUS        ;EVALUATE POSN
+0882   0784 28                  PLP
+0883   0785 50 F0               BVC     LINE         ;NOT A CAP
+0884   0787 20 FA 07    ILL     JSR     RESET        ;LINE STOPPED
+0885   078A C6 B6               DEC     MOVEN        ;NEXT DIR
+0886   078C 60                  RTS
+0887   078D             ;
+0888   078D             ;       EXCHANGE SIDES FOR REPLY
+0889   078D             ;       ANALYSIS
+0890   078D             ;
+0891   078D A2 0F       REVERSE LDX     #$0F
+0892   078F 38          ETC     SEC
+0893   0790 B4 60               LDY     BK,X         ;SUBTRACT
+0894   0792 A9 77               LDA     #$77         ;POSITION
+0895   0794 F5 50               SBC     BOARD,X      ;FROM 77
+0896   0796 95 60               STA     BK,X
+0897   0798 94 50               STY     BOARD,X      ;AND
+0898   079A 38                  SEC
+0899   079B A9 77               LDA     #$77         ;EXCHANGE
+0900   079D F5 50               SBC     BOARD,X      ;PIECES
+0901   079F 95 50               STA     BOARD,X
+0902   07A1 CA                  DEX
+0903   07A2 10 EB               BPL     ETC
+0904   07A4 60                  RTS
+0905   07A5             ;
+0906   07A5             ;       CMOVE CALCULATES THE TO SQUARE
+0907   07A5             ;       USING SQUARE AND THE MOVE
+0908   07A5             ;       TABLE,  FLAGS SET AS FOLLOWS:
+0909   07A5             ;       N - ILLEGAL MOVE
+0910   07A5             ;       V - CAPTURE (LEGAL UNLESS IN CH)
+0911   07A5             ;       C - ILLEGAL BECAUSE OF CHECK
+0912   07A5             ;       [MY THANKS TO JIM BUTTERFIELD
+0913   07A5             ;       WHO WROTE THIS MORE EFFICIENT
+0914   07A5             ;       VERSION OF CMOVE]
+0915   07A5             ;
+0916   07A5 A5 B1       CMOVE   LDA     SQUARE       ;GET SQUARE
+0917   07A7 A6 B6               LDX     MOVEN        ;MOVE POINTER
+0918   07A9 18                  CLC
+0919   07AA 7D A5 12            ADC     MOVEX,X      ;MOVE LIST
+0920   07AD 85 B1               STA     SQUARE       ;NEW POS'N
+0921   07AF 29 88               AND     #$88
+0922   07B1 D0 42               BNE     ILLEGAL      ;OFF BOARD
+0923   07B3 A5 B1               LDA     SQUARE
+0924   07B5             ;
+0925   07B5 A2 20               LDX     #$20
+0926   07B7 CA          LOOP    DEX                  ;IS TO
+0927   07B8 30 0E               BMI     NO           ;SQUARE
+0928   07BA D5 50               CMP     BOARD,X      ;OCCUPIED?
+0929   07BC D0 F9               BNE     LOOP
+0930   07BE             ;
+0931   07BE E0 10               CPX     #$10         ;BY SELF?
+0932   07C0 30 33               BMI     ILLEGAL
+0933   07C2             ;
+0934   07C2 A9 7F               LDA     #$7F         ;MUST BE CAP!
+0935   07C4 69 01               ADC     #$01         ;SET V FLAG
+0936   07C6 70 01               BVS     SPX          ;(JMP)
+0937   07C8             ;
+0938   07C8 B8          NO      CLV                  ;NO CAPTURE
+0939   07C9             ;
+0940   07C9 A5 B5       SPX     LDA     STATE        ;SHOULD WE
+0941   07CB 30 24               BMI     RETL         ;DO THE
+0942   07CD C9 08               CMP     #$08         ;CHECK CHECK?
+0943   07CF 10 20               BPL     RETL
+0944   07D1             ;
+0945   07D1             ;       CHKCHK REVERSES SIDES
+0946   07D1             ;       AND LOOKS FOR A KING
+0947   07D1             ;       CAPTURE TO INDICATE
+0948   07D1             ;       ILLEGAL MOVE BECAUSE OF
+0949   07D1             ;       CHECK   SINCE THIS IS
+0950   07D1             ;       TIME CONSUMING, IT IS NOT
+0951   07D1             ;       ALWAYS DONE
+0952   07D1             ;
+0953   07D1 48          CHKCHK  PHA                  ;STATE
+0954   07D2 08                  PHP
+0955   07D3 A9 F9               LDA     #$F9
+0956   07D5 85 B5               STA     STATE        ;GENERATE
+0957   07D7 85 B4               STA     INCHEK       ;ALL REPLY
+0958   07D9 20 27 08            JSR     MOVE         ;MOVES TO
+0959   07DC 20 8D 07            JSR     REVERSE      ;SEE IF KING
+0960   07DF 20 E4 06            JSR     GNM          ;IS IN
+0961   07E2 20 0A 08            JSR     RUM          ;CHECK
+0962   07E5 28                  PLP
+0963   07E6 68                  PLA
+0964   07E7 85 B5               STA     STATE
+0965   07E9 A5 B4               LDA     INCHEK
+0966   07EB 30 04               BMI     RETL         ;NO - SAFE
+0967   07ED 38                  SEC                  ;YES - IN CHK
+0968   07EE A9 FF               LDA     #$FF
+0969   07F0 60                  RTS
+0970   07F1             ;
+0971   07F1 18          RETL    CLC                  ;LEGAL
+0972   07F2 A9 00               LDA     #$00         ;RETURN
+0973   07F4 60                  RTS
+0974   07F5             ;
+0975   07F5 A9 FF       ILLEGAL LDA     #$FF
+0976   07F7 18                  CLC                  ;ILLEGAL
+0977   07F8 B8                  CLV                  ;RETURN
+0978   07F9 60                  RTS
+0979   07FA             ;
+0980   07FA             ;       REPLACE PIECE ON CORRECT SQUARE
+0981   07FA             ;
+0982   07FA A6 B0       RESET   LDX     PIECE        ;GET LOGAT
+0983   07FC B5 50               LDA     BOARD,X      ;FOR PIECE
+0984   07FE 85 B1               STA     SQUARE       ;FROM BOARD
+0985   0800 60                  RTS
+0986   0801             ;
+0987   0801 20 27 08    GENRM   JSR     MOVE         ;MAKE MOVE
+0988   0804 20 8D 07    GENR2   JSR     REVERSE      ;REVERSE BOARD
+0989   0807 20 E4 06            JSR     GNM          ;GENERATE MOVES
+0990   080A 20 8D 07    RUM     JSR     REVERSE      ;REVERSE BACK
+0991   080D             ;
+0992   080D             ;       ROUTINE TO UNMAKE A MOVE MADE BY
+0993   080D             ;       MOVE
+0994   080D             ;
+0995   080D BA          UMOVE   TSX                  ;UNMAKE MOVE
+0996   080E 86 B3               STX     SP1
+0997   0810 A6 B2               LDX     SP2          ;EXCHANGE
+0998   0812 9A                  TXS                  ;STACKS
+0999   0813 68                  PLA                  ;MOVEN
+1000   0814 85 B6               STA     MOVEN
+1001   0816 68                  PLA                  ;CAPTURED
+1002   0817 85 B0               STA     PIECE        ;PIECE
+1003   0819 AA                  TAX
+1004   081A 68                  PLA                  ;FROM SQUARE
+1005   081B 95 50               STA     BOARD,X
+1006   081D 68                  PLA                  ;PIECE
+1007   081E AA                  TAX
+1008   081F 68                  PLA                  ;TO SOUARE
+1009   0820 85 B1               STA     SQUARE
+1010   0822 95 50               STA     BOARD,X
+1011   0824 4C 4C 08            JMP     STRV
+1012   0827             ;
+1013   0827             ;       THIS ROUTINE MOVES PIECE
+1014   0827             ;       TO SQUARE, PARAMETERS
+1015   0827             ;       ARE SAVED IN A STACK TO UNMAKE
+1016   0827             ;       THE MOVE LATER
+1017   0827             ;
+1018   0827 BA          MOVE    TSX
+1019   0828 86 B3               STX     SP1          ;SWITCH
+1020   082A A6 B2               LDX     SP2          ;STACKS
+1021   082C 9A                  TXS
+1022   082D A5 B1               LDA     SQUARE
+1023   082F 48                  PHA                  ;TO SQUARE
+1024   0830 A8                  TAY
+1025   0831 A2 1F               LDX     #$1F
+1026   0833 D5 50       CHECK   CMP     BOARD,X      ;CHECK FOR
+1027   0835 F0 03               BEQ     TAKE         ;CAPTURE
+1028   0837 CA                  DEX
+1029   0838 10 F9               BPL     CHECK
+1030   083A A9 CC       TAKE    LDA     #$CC
+1031   083C 95 50               STA     BOARD,X
+1032   083E 8A                  TXA                  ;CAPTURED
+1033   083F 48                  PHA                  ;PIECE
+1034   0840 A6 B0               LDX     PIECE
+1035   0842 B5 50               LDA     BOARD,X
+1036   0844 94 50               STY     BOARD,X      ;FROM
+1037   0846 48                  PHA                  ;SQUARE
+1038   0847 8A                  TXA
+1039   0848 48                  PHA                  ;PIECE
+1040   0849 A5 B6               LDA     MOVEN
+1041   084B 48                  PHA                  ;MOVEN
+1042   084C BA          STRV    TSX
+1043   084D 86 B2               STX     SP2          ;SWITCH
+1044   084F A6 B3               LDX     SP1          ;STACKS
+1045   0851 9A                  TXS                  ;BACK
+1046   0852 60                  RTS
+1047   0853             ;
+1048   0853             ;       CONTINUATION OF SUB STRATGY
+1049   0853             ;       -CHECKS FOR CHECK OR CHECKMATE
+1050   0853             ;       AND ASSIGNS VALUE TO MOVE
+1051   0853             ;
+1052   0853 A6 E4       CKMATE  LDX     BMAXC        ;CAN BLK CAP (was LDY in the simulator version)
+1053   0855 EC B6 12            CPX     POINTS       ;MY KING?
+1054   0858 D0 04               BNE     NOCHEK
+1055   085A A9 00               LDA     #$00         ;GULP!
+1056   085C F0 0A               BEQ     RETV         ;DUMB MOVE!
+1057   085E             ;
+1058   085E A6 E3       NOCHEK  LDX     BMOB         ;IS BLACK
+1059   0860 D0 06               BNE     RETV         ;UNABLE TO
+1060   0862 A6 EE               LDX     WMAXP        ;MOVE AND
+1061   0864 D0 02               BNE     RETV         ;KING IN CH?
+1062   0866 A9 FF               LDA     #$FF         ;YES! MATE
+1063   0868             ;
+1064   0868 A2 04       RETV    LDX     #$04         ;RESTORE
+1065   086A 86 B5               STX     STATE        ;STATE=4
+1066   086C             ;
+1067   086C             ;       THE VALUE OF THE MOVE (IN ACCU)
+1068   086C             ;       IS COMPARED TO THE BEST MOVE AND
+1069   086C             ;       REPLACES IT IF IT IS BETTER
+1070   086C             ;
+1071   086C C5 CE       PUSH    CMP     BESTV        ;IS THIS BEST
+1072   086E 90 0C               BCC     RETP         ;MOVE SO FAR?
+1073   0870 F0 0A               BEQ     RETP
+1074   0872 85 CE               STA     BESTV        ;YES!
+1075   0874 A5 B0               LDA     PIECE        ;SAVE IT
+1076   0876 85 CF               STA     BESTP
+1077   0878 A5 B1               LDA     SQUARE
+1078   087A 85 CD               STA     BESTM        ;FLASH DISPLAY
+1079   087C             ;
+1080   087C             ;       MicroChess is thinking: turn the spinner every 8 moves
+1081   087C             ;       evaluated (output is slow on a KIM-1 TTY, so do not
+1082   087C             ;       redraw more than needed)
+1083   087C             ;
+1084   087C EE 13 13    RETP    INC     SPIN         ;count
+1085   087F AD 13 13            LDA     SPIN
+1086   0882 29 07               AND     #$07         ;every 8th time
+1087   0884 D0 1C               BNE     RETP1
+1088   0886 A9 3C               LDA     #VALX        ;at the key prompt
+1089   0888 8D 0E 13            STA     CURX
+1090   088B A9 0F               LDA     #ROWKEY
+1091   088D 8D 0F 13            STA     CURY
+1092   0890 20 B8 0F            JSR     GOTO
+1093   0893 AD 13 13            LDA     SPIN         ;next spinner character
+1094   0896 4A                  LSR     A
+1095   0897 4A                  LSR     A
+1096   0898 4A                  LSR     A
+1097   0899 29 03               AND     #$03
+1098   089B AA                  TAX
+1099   089C BD D7 10            LDA     SPINCH,X
+1100   089F 4C F3 0F            JMP     COUT
+1101   08A2 60          RETP1   RTS
+1102   08A3             ;
+1103   08A3             ;       MAIN PROGRAM TO PLAY CHESS
+1104   08A3             ;       PLAY FROM OPENING OR THINK
+1105   08A3             ;
+1106   08A3             ;       (the KIM-1 original keeps OPNING in page zero below OMOVE and
+1107   08A3             ;       reads it with X = $FF, $FE ...; here OPNING is a normal table,
+1108   08A3             ;       C sets OMOVE to its last index $1B and $FF ends the book)
+1109   08A3             ;
+1110   08A3 A6 DC       GO      LDX     OMOVE        ;OPENING?
+1111   08A5 30 1C               BMI     NOOPEN       ;-NO     *ADD CHANGE FROM BPL
+1112   08A7 A5 CD               LDA     DIS3         ;-YES WAS
+1113   08A9 DD C6 12            CMP     OPNING,X     ;OPPONENT'S
+1114   08AC D0 11               BNE     OPEND        ;MOVE OK?
+1115   08AE CA                  DEX
+1116   08AF BD C6 12            LDA     OPNING,X     ;GET NEXT
+1117   08B2 85 CF               STA     DIS1         ;CANNED
+1118   08B4 CA                  DEX                  ;OPENING MOVE
+1119   08B5 BD C6 12            LDA     OPNING,X
+1120   08B8 85 CD               STA     DIS3         ;DISPLAY IT
+1121   08BA CA                  DEX
+1122   08BB 86 DC               STX     OMOVE        ;MOVE IT
+1123   08BD D0 1C               BNE     MV2          ;(JMP)
+1124   08BF             ;
+1125   08BF A9 FF       OPEND   LDA     #$FF         ;*ADD - STOP CANNED MOVES
+1126   08C1 85 DC               STA     OMOVE        ;FLAG OPENING
+1127   08C3 A2 0C       NOOPEN  LDX     #$0C         ;FINISHED
+1128   08C5 86 B5               STX     STATE        ;STATE=C
+1129   08C7 86 CE               STX     BESTV        ;CLEAR BESTV
+1130   08C9 A2 14               LDX     #$14         ;GENERATE P
+1131   08CB 20 DD 06            JSR     GNMX         ;MOVES
+1132   08CE             ;
+1133   08CE A2 04               LDX     #$04         ;STATE=4
+1134   08D0 86 B5               STX     STATE        ;GENERATE AND
+1135   08D2 20 DB 06            JSR     GNMZ         ;TEST AVAILABLE
+1136   08D5             ;
+1137   08D5             ;       MOVES
+1138   08D5             ;
+1139   08D5 A6 CE               LDX     BESTV        ;GET BEST MOVE
+1140   08D7 E0 0F               CPX     #$0F         ;IF NONE
+1141   08D9 90 15               BCC     MATE         ;OH OH!
+1142   08DB             ;
+1143   08DB A6 CF       MV2     LDX     BESTP        ;MOVE
+1144   08DD B5 50               LDA     BOARD,X      ;THE
+1145   08DF 85 CE               STA     BESTV        ;BEST
+1146   08E1 86 B0               STX     PIECE        ;MOVE
+1147   08E3 A5 CD               LDA     BESTM
+1148   08E5 85 B1               STA     SQUARE       ;AND DISPLAY
+1149   08E7 20 27 08            JSR     MOVE         ;IT
+1150   08EA             ;
+1151   08EA 20 C6 06            JSR     DISP3        ;piece into display
+1152   08ED             ;
+1153   08ED 4C 0A 02            JMP     CHESS
+1154   08F0             ;
+1155   08F0 A9 FF       MATE    LDA     #$FF         ;RESIGN
+1156   08F2 60                  RTS                  ;OR STALEMATE
+1157   08F3             ;
+1158   08F3             ;       THE FOLLOWING SUBROUTINE ASSIGNS
+1159   08F3             ;       A VALUE TO THE MOVE UNDER
+1160   08F3             ;       CONSIDERATION AND RETURNS IT IN
+1161   08F3             ;       THE ACCUMULATOR
+1162   08F3             ;
+1163   08F3 18          STRATGY CLC
+1164   08F4 A9 80               LDA     #$80
+1165   08F6 65 EB               ADC     WMOB         ;PARAMETERS
+1166   08F8 65 EC               ADC     WMAXC        ;WITH WEIGHT
+1167   08FA 65 ED               ADC     WCC          ;OF 0.25
+1168   08FC 65 E1               ADC     WCAP1
+1169   08FE 65 DF               ADC     WCAP2
+1170   0900 38                  SEC
+1171   0901 E5 F0               SBC     PMAXC
+1172   0903 E5 F1               SBC     PCC
+1173   0905 E5 E2               SBC     BCAP0
+1174   0907 E5 E0               SBC     BCAP1
+1175   0909 E5 DE               SBC     BCAP2
+1176   090B E5 EF               SBC     PMOB
+1177   090D E5 E3               SBC     BMOB
+1178   090F B0 02               BCS     POS          ;UNDERFLOW
+1179   0911 A9 00               LDA     #$00         ;PREVENTION
+1180   0913 4A          POS     LSR     A
+1181   0914 18                  CLC                  ;**************
+1182   0915 69 40               ADC     #$40
+1183   0917 65 EC               ADC     WMAXC        ;PARAMETERS
+1184   0919 65 ED               ADC     WCC          ;WITH WEIGHT
+1185   091B 38                  SEC                  ;OF 0.5
+1186   091C E5 E4               SBC     BMAXC
+1187   091E 4A                  LSR     A            ;**************
+1188   091F 18                  CLC
+1189   0920 69 90               ADC     #$90
+1190   0922 65 DD               ADC     WCAP0        ;PARAMETERS
+1191   0924 65 DD               ADC     WCAP0        ;WITH WEIGHT
+1192   0926 65 DD               ADC     WCAP0        ;OF 1.0
+1193   0928 65 DD               ADC     WCAP0
+1194   092A 65 E1               ADC     WCAP1
+1195   092C 38                  SEC                  ;[UNDER OR OVER-
+1196   092D E5 E4               SBC     BMAXC        ;FLOW MAY OCCUR
+1197   092F E5 E4               SBC     BMAXC        ;FROM THIS
+1198   0931 E5 E5               SBC     BCCX         ;SECTION]
+1199   0933 E5 E5               SBC     BCCX
+1200   0935 E5 E0               SBC     BCAP1
+1201   0937 A6 B1               LDX     SQUARE       ;***************
+1202   0939 E0 33               CPX     #$33
+1203   093B F0 16               BEQ     POSN         ;POSITION
+1204   093D E0 34               CPX     #$34         ;BONUS FOR
+1205   093F F0 12               BEQ     POSN         ;MOVE TO
+1206   0941 E0 22               CPX     #$22         ;CENTRE
+1207   0943 F0 0E               BEQ     POSN         ;OR
+1208   0945 E0 25               CPX     #$25         ;OUT OF
+1209   0947 F0 0A               BEQ     POSN         ;BACK RANK
+1210   0949 A6 B0               LDX     PIECE
+1211   094B F0 09               BEQ     NOPOSN
+1212   094D B4 50               LDY     BOARD,X
+1213   094F C0 10               CPY     #$10
+1214   0951 10 03               BPL     NOPOSN
+1215   0953 18          POSN    CLC
+1216   0954 69 02               ADC     #$02
+1217   0956 4C 53 08    NOPOSN  JMP     CKMATE       ;CONTINUE
+1218   0959             ;----------------------------------------------------------------------
+1219   0959             ; LEGAL: is the move LF - LT legal for side LSIDE ($00 MicroChess, $10
+1220   0959             ; player)? Carry set if it is. SQTAB must be up to date.
+1221   0959             ; Gives LIDX (piece), LTYPE (piece number 0-15, then LF, LT), EPV
+1222   0959             ; (square of a pawn taken en passant, else FF)
+1223   0959             ;----------------------------------------------------------------------
+1224   0959             ;
+1225   0959 A9 FF       LEGAL   LDA     #$FF
+1226   095B 8D FB 12            STA     EPV
+1227   095E AD F4 12            LDA     LF
+1228   0961 0D F5 12            ORA     LT
+1229   0964 29 88               AND     #$88
+1230   0966 D0 57               BNE     LGNO
+1231   0968 AE F4 12            LDX     LF
+1232   096B BD 00 01            LDA     SQTAB,X      ;the piece
+1233   096E 30 4F               BMI     LGNO
+1234   0970 8D F6 12            STA     LIDX
+1235   0973 29 10               AND     #$10
+1236   0975 CD F3 12            CMP     LSIDE        ;of this side?
+1237   0978 D0 45               BNE     LGNO
+1238   097A AD F6 12            LDA     LIDX
+1239   097D 29 0F               AND     #$0F
+1240   097F 8D F7 12            STA     LTYPE
+1241   0982 AD F4 12            LDA     LF
+1242   0985 8D F8 12            STA     LTYPE+1
+1243   0988 AD F5 12            LDA     LT
+1244   098B 8D F9 12            STA     LTYPE+2
+1245   098E AE F5 12            LDX     LT
+1246   0991 BD 00 01            LDA     SQTAB,X      ;own piece on the to square?
+1247   0994 30 07               BMI     LG1
+1248   0996 29 10               AND     #$10
+1249   0998 CD F3 12            CMP     LSIDE
+1250   099B F0 22               BEQ     LGNO
+1251   099D AD F5 12    LG1     LDA     LT
+1252   09A0 38                  SEC
+1253   09A1 ED F4 12            SBC     LF
+1254   09A4 8D FA 12            STA     LDIF
+1255   09A7 AE F7 12            LDX     LTYPE
+1256   09AA F0 44               BEQ     LGK
+1257   09AC E0 01               CPX     #$01
+1258   09AE F0 11               BEQ     LGQ
+1259   09B0 E0 04               CPX     #$04
+1260   09B2 90 11               BCC     LGR
+1261   09B4 E0 06               CPX     #$06
+1262   09B6 90 11               BCC     LGB
+1263   09B8 E0 08               CPX     #$08
+1264   09BA 90 25               BCC     LGN
+1265   09BC 4C 10 0A            JMP     LGP
+1266   09BF 18          LGNO    CLC
+1267   09C0 60                  RTS
+1268   09C1             ;
+1269   09C1 A0 07       LGQ     LDY     #$07         ;queen: 8 directions
+1270   09C3 D0 12               BNE     LGL
+1271   09C5 A0 03       LGR     LDY     #$03         ;rook: 4 directions
+1272   09C7 D0 0E               BNE     LGL
+1273   09C9 A0 07       LGB     LDY     #$07         ;bishop: the diagonal ones
+1274   09CB 20 89 0A    LGB1    JSR     LINEOK
+1275   09CE B0 3B               BCS     LGSAFE
+1276   09D0 88                  DEY
+1277   09D1 C0 03               CPY     #$03
+1278   09D3 D0 F6               BNE     LGB1
+1279   09D5 F0 E8               BEQ     LGNO
+1280   09D7 20 89 0A    LGL     JSR     LINEOK
+1281   09DA B0 2F               BCS     LGSAFE
+1282   09DC 88                  DEY
+1283   09DD 10 F8               BPL     LGL
+1284   09DF 30 DE               BMI     LGNO
+1285   09E1             ;
+1286   09E1 A0 07       LGN     LDY     #$07         ;knight
+1287   09E3 B9 78 10    LGN1    LDA     KNDIR,Y
+1288   09E6 CD FA 12            CMP     LDIF
+1289   09E9 F0 20               BEQ     LGSAFE
+1290   09EB 88                  DEY
+1291   09EC 10 F5               BPL     LGN1
+1292   09EE 30 CF               BMI     LGNO
+1293   09F0             ;
+1294   09F0 A0 07       LGK     LDY     #$07         ;king
+1295   09F2 B9 70 10    LGK1    LDA     DIRS,Y
+1296   09F5 CD FA 12            CMP     LDIF
+1297   09F8 F0 11               BEQ     LGSAFE
+1298   09FA 88                  DEY
+1299   09FB 10 F5               BPL     LGK1
+1300   09FD AD FA 12            LDA     LDIF         ;castling?
+1301   0A00 C9 02               CMP     #$02
+1302   0A02 F0 04               BEQ     LGK2
+1303   0A04 C9 FE               CMP     #$FE
+1304   0A06 D0 B7               BNE     LGNO
+1305   0A08 4C A7 0A    LGK2    JMP     CASTCK
+1306   0A0B             ;
+1307   0A0B 4C 24 0B    LGSAFE  JMP     SAFE
+1308   0A0E 18          LGNOP   CLC                  ;not legal
+1309   0A0F 60                  RTS
+1310   0A10             ;
+1311   0A10 A9 10       LGP     LDA     #$10         ;pawn: forward is +$10 for MicroChess,
+1312   0A12 AE F3 12            LDX     LSIDE        ;-$10 for the player
+1313   0A15 F0 02               BEQ     LGP1
+1314   0A17 A9 F0               LDA     #$F0
+1315   0A19 8D FC 12    LGP1    STA     FWD
+1316   0A1C AE F5 12            LDX     LT
+1317   0A1F CD FA 12            CMP     LDIF         ;one square forward
+1318   0A22 D0 07               BNE     LGP2
+1319   0A24 BD 00 01            LDA     SQTAB,X
+1320   0A27 10 E5               BPL     LGNOP
+1321   0A29 30 E0               BMI     LGSAFE
+1322   0A2B 0A          LGP2    ASL     A            ;two squares forward
+1323   0A2C CD FA 12            CMP     LDIF
+1324   0A2F D0 28               BNE     LGP3
+1325   0A31 BD 00 01            LDA     SQTAB,X
+1326   0A34 10 D8               BPL     LGNOP
+1327   0A36 AD F4 12            LDA     LF           ;from the second rank
+1328   0A39 18                  CLC
+1329   0A3A 6D FC 12            ADC     FWD
+1330   0A3D AA                  TAX
+1331   0A3E BD 00 01            LDA     SQTAB,X
+1332   0A41 10 CB               BPL     LGNOP
+1333   0A43 AD F4 12            LDA     LF
+1334   0A46 29 70               AND     #$70
+1335   0A48 AE F3 12            LDX     LSIDE
+1336   0A4B F0 06               BEQ     LGP2A
+1337   0A4D C9 60               CMP     #$60
+1338   0A4F F0 BA               BEQ     LGSAFE
+1339   0A51 D0 BB               BNE     LGNOP
+1340   0A53 C9 10       LGP2A   CMP     #$10
+1341   0A55 F0 B4               BEQ     LGSAFE
+1342   0A57 D0 B5               BNE     LGNOP
+1343   0A59 AD FC 12    LGP3    LDA     FWD          ;capture: forward and one to the side
+1344   0A5C 38                  SEC
+1345   0A5D E9 01               SBC     #$01
+1346   0A5F CD FA 12            CMP     LDIF
+1347   0A62 F0 08               BEQ     LGP4
+1348   0A64 18                  CLC
+1349   0A65 69 02               ADC     #$02
+1350   0A67 CD FA 12            CMP     LDIF
+1351   0A6A D0 A2               BNE     LGNOP
+1352   0A6C AE F5 12    LGP4    LDX     LT
+1353   0A6F BD 00 01            LDA     SQTAB,X
+1354   0A72 10 97               BPL     LGSAFE       ;a piece of the other side
+1355   0A74 AD F3 12            LDA     LSIDE        ;en passant: only the player
+1356   0A77 F0 95               BEQ     LGNOP
+1357   0A79 EC EC 12            CPX     EPT
+1358   0A7C D0 90               BNE     LGNOP
+1359   0A7E 8A                  TXA                  ;the pawn is behind the to square
+1360   0A7F 38                  SEC
+1361   0A80 ED FC 12            SBC     FWD
+1362   0A83 8D FB 12            STA     EPV
+1363   0A86 4C 24 0B            JMP     SAFE
+1364   0A89             ;
+1365   0A89             ;  LINEOK: can the piece go from LF to LT in direction Y? Carry set if
+1366   0A89             ;  it can (free way)
+1367   0A89             ;
+1368   0A89 AD F4 12    LINEOK   LDA     LF
+1369   0A8C 18          LN1     CLC
+1370   0A8D 79 70 10            ADC     DIRS,Y
+1371   0A90 AA                  TAX
+1372   0A91 29 88               AND     #$88
+1373   0A93 D0 10               BNE     LN3
+1374   0A95 EC F5 12            CPX     LT
+1375   0A98 F0 09               BEQ     LN2
+1376   0A9A BD 00 01            LDA     SQTAB,X
+1377   0A9D 10 06               BPL     LN3          ;something in the way
+1378   0A9F 8A                  TXA
+1379   0AA0 4C 8C 0A            JMP     LN1
+1380   0AA3 38          LN2     SEC
+1381   0AA4 60                  RTS
+1382   0AA5 18          LN3     CLC
+1383   0AA6 60                  RTS
+1384   0AA7             ;
+1385   0AA7             ;  CASTCK: castling, the king two squares on its first rank
+1386   0AA7             ;
+1387   0AA7 AD F3 12    CASTCK  LDA     LSIDE        ;the player only
+1388   0AAA F0 76               BEQ     CC9
+1389   0AAC AE F6 12            LDX     LIDX         ;the king did not move
+1390   0AAF BD 15 13            LDA     MOVED,X
+1391   0AB2 D0 6E               BNE     CC9
+1392   0AB4 AD F4 12            LDA     LF           ;on its own first rank
+1393   0AB7 29 70               AND     #$70
+1394   0AB9 C9 70               CMP     #$70
+1395   0ABB D0 65               BNE     CC9
+1396   0ABD AD F4 12            LDA     LF
+1397   0AC0 8D 03 13            STA     CCSQ
+1398   0AC3 AD FA 12            LDA     LDIF
+1399   0AC6 30 09               BMI     CC1
+1400   0AC8 AD F4 12            LDA     LF           ;to the right: corner $x7
+1401   0ACB 09 07               ORA     #$07
+1402   0ACD A0 01               LDY     #$01
+1403   0ACF D0 07               BNE     CC2
+1404   0AD1 AD F4 12    CC1     LDA     LF           ;to the left: corner $x0
+1405   0AD4 29 70               AND     #$70
+1406   0AD6 A0 FF               LDY     #$FF
+1407   0AD8 8D 04 13    CC2     STA     CCRK
+1408   0ADB 8C 05 13            STY     CCDIR
+1409   0ADE AA                  TAX
+1410   0ADF BD 00 01            LDA     SQTAB,X      ;a rook of the player that did not move
+1411   0AE2 30 3E               BMI     CC9
+1412   0AE4 AA                  TAX
+1413   0AE5 29 0E               AND     #$0E
+1414   0AE7 C9 02               CMP     #$02
+1415   0AE9 D0 37               BNE     CC9
+1416   0AEB 8A                  TXA
+1417   0AEC 29 10               AND     #$10
+1418   0AEE F0 32               BEQ     CC9
+1419   0AF0 BD 15 13            LDA     MOVED,X
+1420   0AF3 D0 2D               BNE     CC9
+1421   0AF5 AD F4 12            LDA     LF           ;the squares between are empty
+1422   0AF8 18          CC3     CLC
+1423   0AF9 6D 05 13            ADC     CCDIR
+1424   0AFC CD 04 13            CMP     CCRK
+1425   0AFF F0 0A               BEQ     CC4
+1426   0B01 AA                  TAX
+1427   0B02 BD 00 01            LDA     SQTAB,X
+1428   0B05 10 1B               BPL     CC9
+1429   0B07 8A                  TXA
+1430   0B08 4C F8 0A            JMP     CC3
+1431   0B0B AD F4 12    CC4     LDA     LF           ;the king is not in check and does not
+1432   0B0E 20 93 0B            JSR     ATTACK       ;pass a square that is attacked
+1433   0B11 B0 0F               BCS     CC9
+1434   0B13 AD F4 12            LDA     LF
+1435   0B16 18                  CLC
+1436   0B17 6D 05 13            ADC     CCDIR
+1437   0B1A 20 93 0B            JSR     ATTACK
+1438   0B1D B0 03               BCS     CC9
+1439   0B1F 4C 24 0B            JMP     SAFE
+1440   0B22 18          CC9     CLC
+1441   0B23 60                  RTS
+1442   0B24             ;
+1443   0B24             ;  SAFE: make the move in SQTAB and look if the own king is attacked.
+1444   0B24             ;  SQTAB is restored. Carry set: legal
+1445   0B24             ;
+1446   0B24 AE F4 12    SAFE    LDX     LF
+1447   0B27 BD 00 01            LDA     SQTAB,X
+1448   0B2A 8D FD 12            STA     SV1
+1449   0B2D AE F5 12            LDX     LT
+1450   0B30 BD 00 01            LDA     SQTAB,X
+1451   0B33 8D FE 12            STA     SV2
+1452   0B36 A9 9F               LDA     #$9F
+1453   0B38 AE FB 12            LDX     EPV
+1454   0B3B 30 0B               BMI     SF1
+1455   0B3D BD 00 01            LDA     SQTAB,X
+1456   0B40 8D FF 12            STA     SV3
+1457   0B43 A9 9F               LDA     #$9F
+1458   0B45 9D 00 01            STA     SQTAB,X
+1459   0B48 AE F4 12    SF1     LDX     LF
+1460   0B4B 9D 00 01            STA     SQTAB,X
+1461   0B4E AE F5 12            LDX     LT
+1462   0B51 AD F6 12            LDA     LIDX
+1463   0B54 9D 00 01            STA     SQTAB,X
+1464   0B57 AD F7 12            LDA     LTYPE        ;where is the king?
+1465   0B5A D0 05               BNE     SF2
+1466   0B5C AD F5 12            LDA     LT
+1467   0B5F 10 05               BPL     SF3
+1468   0B61 AE F3 12    SF2     LDX     LSIDE        ;$00: BOARD, $10: BK
+1469   0B64 B5 50               LDA     BOARD,X
+1470   0B66 20 93 0B    SF3     JSR     ATTACK
+1471   0B69 08                  PHP
+1472   0B6A AE F4 12            LDX     LF           ;restore SQTAB
+1473   0B6D AD FD 12            LDA     SV1
+1474   0B70 9D 00 01            STA     SQTAB,X
+1475   0B73 AE F5 12            LDX     LT
+1476   0B76 AD FE 12            LDA     SV2
+1477   0B79 9D 00 01            STA     SQTAB,X
+1478   0B7C AE FB 12            LDX     EPV
+1479   0B7F 30 06               BMI     SF4
+1480   0B81 AD FF 12            LDA     SV3
+1481   0B84 9D 00 01            STA     SQTAB,X
+1482   0B87 28          SF4     PLP                  ;attacked: carry set, not legal
+1483   0B88 B0 02               BCS     SF5
+1484   0B8A 38                  SEC
+1485   0B8B 60                  RTS
+1486   0B8C 18          SF5     CLC
+1487   0B8D 60                  RTS
+1488   0B8E             ;
+1489   0B8E             ;  KINCHK: carry set if the king of LSIDE is in check
+1490   0B8E             ;
+1491   0B8E AE F3 12    KINCHK   LDX     LSIDE
+1492   0B91 B5 50               LDA     BOARD,X
+1493   0B93             ;
+1494   0B93             ;  ATTACK: carry set if square A is attacked by the other side of LSIDE
+1495   0B93             ;
+1496   0B93 8D 00 13    ATTACK  STA     ATQ
+1497   0B96 A0 07               LDY     #$07         ;knights
+1498   0B98 AD 00 13    AT1     LDA     ATQ
+1499   0B9B 18                  CLC
+1500   0B9C 79 78 10            ADC     KNDIR,Y
+1501   0B9F 20 1B 0C            JSR     OPPAT        ;type of the opponent's piece there
+1502   0BA2 C9 06               CMP     #$06
+1503   0BA4 F0 73               BEQ     ATYES
+1504   0BA6 C9 07               CMP     #$07
+1505   0BA8 F0 6F               BEQ     ATYES
+1506   0BAA 88                  DEY
+1507   0BAB 10 EB               BPL     AT1
+1508   0BAD A0 07               LDY     #$07         ;king, and the first piece on the lines
+1509   0BAF AD 00 13    AT2     LDA     ATQ
+1510   0BB2 18                  CLC
+1511   0BB3 79 70 10            ADC     DIRS,Y
+1512   0BB6 20 1B 0C            JSR     OPPAT
+1513   0BB9 F0 5E               BEQ     ATYES        ;king
+1514   0BBB AD 00 13            LDA     ATQ
+1515   0BBE 8D 01 13            STA     ATS
+1516   0BC1 AD 01 13    AT3     LDA     ATS          ;along the line
+1517   0BC4 18                  CLC
+1518   0BC5 79 70 10            ADC     DIRS,Y
+1519   0BC8 8D 01 13            STA     ATS
+1520   0BCB AA                  TAX
+1521   0BCC 29 88               AND     #$88
+1522   0BCE D0 25               BNE     AT5
+1523   0BD0 BD 00 01            LDA     SQTAB,X
+1524   0BD3 30 EC               BMI     AT3          ;empty: go on
+1525   0BD5 8A                  TXA
+1526   0BD6 20 1B 0C            JSR     OPPAT
+1527   0BD9 30 1A               BMI     AT5          ;own piece
+1528   0BDB C9 01               CMP     #$01         ;queen
+1529   0BDD F0 3A               BEQ     ATYES
+1530   0BDF C0 04               CPY     #$04
+1531   0BE1 B0 0A               BCS     AT4
+1532   0BE3 C9 02               CMP     #$02         ;rook on a straight line
+1533   0BE5 F0 32               BEQ     ATYES
+1534   0BE7 C9 03               CMP     #$03
+1535   0BE9 F0 2E               BEQ     ATYES
+1536   0BEB D0 08               BNE     AT5
+1537   0BED C9 04       AT4     CMP     #$04         ;bishop on a diagonal
+1538   0BEF F0 28               BEQ     ATYES
+1539   0BF1 C9 05               CMP     #$05
+1540   0BF3 F0 24               BEQ     ATYES
+1541   0BF5 88          AT5     DEY
+1542   0BF6 10 B7               BPL     AT2
+1543   0BF8 A0 01               LDY     #$01         ;pawns: MicroChess's pawns attack from
+1544   0BFA AE F3 12            LDX     LSIDE        ;below, the player's from above
+1545   0BFD F0 02               BEQ     AT6
+1546   0BFF A0 03               LDY     #$03
+1547   0C01 AD 00 13    AT6     LDA     ATQ
+1548   0C04 38                  SEC
+1549   0C05 F9 80 10            SBC     PWAT,Y
+1550   0C08 20 1B 0C            JSR     OPPAT
+1551   0C0B 30 04               BMI     AT7
+1552   0C0D C9 08               CMP     #$08
+1553   0C0F B0 08               BCS     ATYES
+1554   0C11 88          AT7     DEY
+1555   0C12 98                  TYA
+1556   0C13 29 01               AND     #$01
+1557   0C15 F0 EA               BEQ     AT6
+1558   0C17 18                  CLC
+1559   0C18 60                  RTS
+1560   0C19 38          ATYES   SEC
+1561   0C1A 60                  RTS
+1562   0C1B             ;
+1563   0C1B             ;  OPPAT: A = number (0-15) of the opponent's piece on square A, Z set
+1564   0C1B             ;  for the king. $FF (N set) for nothing, own piece or off the board.
+1565   0C1B             ;  Keeps Y
+1566   0C1B             ;
+1567   0C1B AA          OPPAT   TAX
+1568   0C1C 29 88               AND     #$88
+1569   0C1E D0 11               BNE     OP1
+1570   0C20 BD 00 01            LDA     SQTAB,X
+1571   0C23 30 0C               BMI     OP1
+1572   0C25 AA                  TAX
+1573   0C26 29 10               AND     #$10
+1574   0C28 CD F3 12            CMP     LSIDE
+1575   0C2B F0 04               BEQ     OP1
+1576   0C2D 8A                  TXA
+1577   0C2E 29 0F               AND     #$0F
+1578   0C30 60                  RTS
+1579   0C31 A9 FF       OP1     LDA     #$FF
+1580   0C33 60                  RTS
+1581   0C34             ;
+1582   0C34             ;  ANYMOV: carry set if side LSIDE has a legal move
+1583   0C34             ;
+1584   0C34 A9 0F       ANYMOV  LDA     #$0F
+1585   0C36 8D 02 13            STA     AMI
+1586   0C39 AD 02 13    AM1     LDA     AMI          ;each piece
+1587   0C3C 0D F3 12            ORA     LSIDE
+1588   0C3F AA                  TAX
+1589   0C40 B5 50               LDA     BOARD,X
+1590   0C42 C9 CC               CMP     #$CC
+1591   0C44 F0 19               BEQ     AM4
+1592   0C46 8D F4 12            STA     LF
+1593   0C49 A9 77               LDA     #$77         ;each square
+1594   0C4B 8D F5 12            STA     LT
+1595   0C4E AD F5 12    AM2     LDA     LT
+1596   0C51 29 88               AND     #$88
+1597   0C53 D0 05               BNE     AM3
+1598   0C55 20 59 09            JSR     LEGAL
+1599   0C58 B0 0B               BCS     AM5
+1600   0C5A CE F5 12    AM3     DEC     LT
+1601   0C5D 10 EF               BPL     AM2
+1602   0C5F CE 02 13    AM4     DEC     AMI
+1603   0C62 10 D5               BPL     AM1
+1604   0C64 18                  CLC
+1605   0C65 60          AM5     RTS
+1606   0C66             ;----------------------------------------------------------------------
+1607   0C66             ; Squares: real square = rank*8+file (a1 = 0), internal square = $RF
+1608   0C66             ; with MicroChess's own pieces on rank 0
+1609   0C66             ;----------------------------------------------------------------------
+1610   0C66             ;
+1611   0C66             ;  TYPSQ: the square typed at ENTBUF+X, internal
+1612   0C66             ;
+1613   0C66 BD E9 12    TYPSQ   LDA     ENTBUF+1,X   ;rank
+1614   0C69 38                  SEC
+1615   0C6A E9 31               SBC     #'1'
+1616   0C6C 0A                  ASL     A
+1617   0C6D 0A                  ASL     A
+1618   0C6E 0A                  ASL     A
+1619   0C6F 8D 09 13            STA     TMP
+1620   0C72 BD E8 12            LDA     ENTBUF,X     ;file
+1621   0C75 38                  SEC
+1622   0C76 E9 41               SBC     #'A'
+1623   0C78 0D 09 13            ORA     TMP
+1624   0C7B             ;
+1625   0C7B             ;  RTOI: real square A to internal
+1626   0C7B             ;
+1627   0C7B 8D 09 13    RTOI    STA     TMP
+1628   0C7E 29 07               AND     #$07
+1629   0C80 AE E2 12            LDX     COLOUR
+1630   0C83 F0 0F               BEQ     RI1
+1631   0C85 49 07               EOR     #$07         ;MicroChess white: files reversed
+1632   0C87 8D 0A 13            STA     TMP2
+1633   0C8A AD 09 13            LDA     TMP
+1634   0C8D 29 38               AND     #$38
+1635   0C8F 0A                  ASL     A
+1636   0C90 0D 0A 13            ORA     TMP2
+1637   0C93 60                  RTS
+1638   0C94 8D 0A 13    RI1     STA     TMP2         ;MicroChess black: ranks reversed
+1639   0C97 AD 09 13            LDA     TMP
+1640   0C9A 29 38               AND     #$38
+1641   0C9C 49 38               EOR     #$38
+1642   0C9E 0A                  ASL     A
+1643   0C9F 0D 0A 13            ORA     TMP2
+1644   0CA2 60                  RTS
+1645   0CA3             ;
+1646   0CA3             ;  ITOR: internal square A to real
+1647   0CA3             ;
+1648   0CA3 8D 09 13    ITOR    STA     TMP
+1649   0CA6 29 07               AND     #$07
+1650   0CA8 AE E2 12            LDX     COLOUR
+1651   0CAB F0 0F               BEQ     IR1
+1652   0CAD 49 07               EOR     #$07
+1653   0CAF 8D 0A 13            STA     TMP2
+1654   0CB2 AD 09 13            LDA     TMP
+1655   0CB5 4A                  LSR     A
+1656   0CB6 29 38               AND     #$38
+1657   0CB8 0D 0A 13            ORA     TMP2
+1658   0CBB 60                  RTS
+1659   0CBC 8D 0A 13    IR1     STA     TMP2
+1660   0CBF AD 09 13            LDA     TMP
+1661   0CC2 4A                  LSR     A
+1662   0CC3 29 38               AND     #$38
+1663   0CC5 49 38               EOR     #$38
+1664   0CC7 0D 0A 13            ORA     TMP2
+1665   0CCA 60                  RTS
+1666   0CCB             ;
+1667   0CCB             ;
+1668   0CCB             ;----------------------------------------------------------------------
+1669   0CCB             ; THE SCREEN
+1670   0CCB             ;
+1671   0CCB             ;      a    b    c    d    e    f    g    h       Q-CHESS 1.0
+1672   0CCB             ;   8  R    N    B    Q    K    B    N    R   8   S. Henning
+1673   0CCB             ;   ..                                            KIM-1 VT100 version
+1674   0CCB             ;   1  R    N    B    Q    K    B    N    R   1   You   : White
+1675   0CCB             ;      a    b    c    d    e    f    g    h       Level : 2
+1676   0CCB             ;                                                 You   : Pawn  e2-e4
+1677   0CCB             ; Dark squares with the checkerboard of the DEC  I move: Pawn  e7-e5
+1678   0CCB             ; graphics, white pieces reversed, the player's  remark of MicroChess
+1679   0CCB             ; side at the bottom                             Move 12   time, total
+1680   0CCB             ;                                                 Key   > _
+1681   0CCB             ;                                                 status, help lines
+1682   0CCB             ;----------------------------------------------------------------------
+1683   0CCB             ;
+1684   0CCB             ;  SCRINI: clear the screen and draw everything that does not change
+1685   0CCB             ;
+1686   0CCB A2 00       SCRINI  LDX     #SCLS-STRS
+1687   0CCD 20 0A 10            JSR     PUTS
+1688   0CD0 20 16 10            JSR     PRTXT
+1689   0CD3 A0 00               LDY     #$00         ;the second line of the squares
+1690   0CD5 98          SI1     TYA
+1691   0CD6 0A                  ASL     A
+1692   0CD7 69 04               ADC     #BROW+1
+1693   0CD9 8D 0F 13            STA     CURY
+1694   0CDC A9 05               LDA     #BCOL
+1695   0CDE 8D 0E 13            STA     CURX
+1696   0CE1 20 B8 0F            JSR     GOTO
+1697   0CE4 A9 00               LDA     #$00
+1698   0CE6 8D 0B 13            STA     IDX
+1699   0CE9 98          SI2     TYA                  ;dark: row + column odd
+1700   0CEA 4D 0B 13            EOR     IDX
+1701   0CED 29 01               AND     #$01
+1702   0CEF 8D 0C 13            STA     SQ
+1703   0CF2 A9 20               LDA     #' '
+1704   0CF4 AE 0C 13            LDX     SQ
+1705   0CF7 F0 07               BEQ     SI3
+1706   0CF9 A2 13               LDX     #SGRAPH-STRS
+1707   0CFB 20 0A 10            JSR     PUTS
+1708   0CFE A9 61               LDA     #'a'         ;checkerboard in DEC graphics
+1709   0D00 A2 05       SI3     LDX     #$05
+1710   0D02 20 F3 0F    SI4     JSR     COUT
+1711   0D05 CA                  DEX
+1712   0D06 D0 FA               BNE     SI4
+1713   0D08 AD 0C 13            LDA     SQ
+1714   0D0B F0 05               BEQ     SI5
+1715   0D0D A2 17               LDX     #SASCII-STRS
+1716   0D0F 20 0A 10            JSR     PUTS
+1717   0D12 EE 0B 13    SI5     INC     IDX
+1718   0D15 AD 0B 13            LDA     IDX
+1719   0D18 C9 08               CMP     #$08
+1720   0D1A D0 CD               BNE     SI2
+1721   0D1C C8                  INY
+1722   0D1D C0 08               CPY     #$08
+1723   0D1F D0 B4               BNE     SI1
+1724   0D21 A9 FF               LDA     #$FF         ;all squares must be drawn
+1725   0D23 A2 3F               LDX     #$3F
+1726   0D25 9D 55 13    SI6     STA     SHADOW,X
+1727   0D28 CA                  DEX
+1728   0D29 10 FA               BPL     SI6
+1729   0D2B 4C FC 0D            JMP     LABELS
+1730   0D2E             ;
+1731   0D2E             ;  SHOWB: draw the squares that changed
+1732   0D2E             ;
+1733   0D2E 20 4D 05    SHOWB   JSR     MKTAB
+1734   0D31 A0 3F               LDY     #$3F
+1735   0D33 8C 0B 13    SB1     STY     IDX          ;screen square to real square
+1736   0D36 98                  TYA
+1737   0D37 AE E2 12            LDX     COLOUR
+1738   0D3A F0 05               BEQ     SB2
+1739   0D3C 49 07               EOR     #$07         ;player black: h1 top left
+1740   0D3E 4C 43 0D            JMP     SB3
+1741   0D41 49 38       SB2     EOR     #$38         ;player white: a8 top left
+1742   0D43 20 7B 0C    SB3     JSR     RTOI
+1743   0D46 AA                  TAX
+1744   0D47 BD 00 01            LDA     SQTAB,X
+1745   0D4A 30 14               BMI     SB4
+1746   0D4C AA                  TAX                  ;piece letter and colour
+1747   0D4D 29 0F               AND     #$0F
+1748   0D4F A8                  TAY
+1749   0D50 8A                  TXA                  ;white: a piece of MicroChess when it plays
+1750   0D51 29 10               AND     #$10         ;white, of the player when it plays black
+1751   0D53 4D E2 12            EOR     COLOUR
+1752   0D56 29 10               AND     #$10         ;bit 4: white
+1753   0D58 0A                  ASL     A
+1754   0D59 0A                  ASL     A
+1755   0D5A 0A                  ASL     A            ;bit 7: white
+1756   0D5B 19 8C 10            ORA     PTYPE,Y
+1757   0D5E D0 02               BNE     SB5
+1758   0D60 A9 00       SB4     LDA     #$00
+1759   0D62 AC 0B 13    SB5     LDY     IDX
+1760   0D65 D9 55 13            CMP     SHADOW,Y
+1761   0D68 F0 0C               BEQ     SB6
+1762   0D6A 99 55 13            STA     SHADOW,Y
+1763   0D6D 8D 0D 13            STA     PIECE2
+1764   0D70 20 7A 0D            JSR     DRAWSQ
+1765   0D73 AC 0B 13            LDY     IDX
+1766   0D76 88          SB6     DEY
+1767   0D77 10 BA               BPL     SB1
+1768   0D79 60                  RTS
+1769   0D7A             ;
+1770   0D7A             ;  DRAWSQ: draw the first line of screen square IDX with PIECE2
+1771   0D7A             ;
+1772   0D7A AD 0B 13    DRAWSQ  LDA     IDX          ;row = BROW + 2 * row of squares
+1773   0D7D 4A                  LSR     A
+1774   0D7E 4A                  LSR     A
+1775   0D7F 4A                  LSR     A
+1776   0D80 8D 0C 13            STA     SQ
+1777   0D83 0A                  ASL     A
+1778   0D84 69 03               ADC     #BROW
+1779   0D86 8D 0F 13            STA     CURY
+1780   0D89 AD 0B 13            LDA     IDX          ;column = BCOL + 5 * column
+1781   0D8C 29 07               AND     #$07
+1782   0D8E 8D 0E 13            STA     CURX
+1783   0D91 0A                  ASL     A
+1784   0D92 0A                  ASL     A
+1785   0D93 6D 0E 13            ADC     CURX
+1786   0D96 69 05               ADC     #BCOL
+1787   0D98 8D 0E 13            STA     CURX
+1788   0D9B 20 B8 0F            JSR     GOTO
+1789   0D9E AD 0B 13            LDA     IDX
+1790   0DA1 4D 0C 13            EOR     SQ
+1791   0DA4 29 01               AND     #$01
+1792   0DA6 F0 09               BEQ     DS0
+1793   0DA8 A2 13               LDX     #SGRAPH-STRS
+1794   0DAA 20 0A 10            JSR     PUTS
+1795   0DAD A9 61               LDA     #'a'
+1796   0DAF D0 02               BNE     DS1
+1797   0DB1 A9 20       DS0     LDA     #' '
+1798   0DB3 8D 09 13    DS1     STA     TMP
+1799   0DB6 20 F3 0F            JSR     COUT
+1800   0DB9 AD 0D 13            LDA     PIECE2
+1801   0DBC F0 22               BEQ     DS4
+1802   0DBE 10 05               BPL     DS2
+1803   0DC0 A2 09               LDX     #SREV-STRS   ;white: reversed
+1804   0DC2 20 0A 10            JSR     PUTS
+1805   0DC5 20 05 10    DS2     JSR     SPACE
+1806   0DC8 AD 0D 13            LDA     PIECE2
+1807   0DCB 29 7F               AND     #$7F
+1808   0DCD 20 F3 0F            JSR     COUT
+1809   0DD0 20 05 10            JSR     SPACE
+1810   0DD3 AD 0D 13            LDA     PIECE2
+1811   0DD6 10 14               BPL     DS5
+1812   0DD8 A2 0E               LDX     #SNORM-STRS
+1813   0DDA 20 0A 10            JSR     PUTS
+1814   0DDD 4C EC 0D            JMP     DS5
+1815   0DE0 AD 09 13    DS4     LDA     TMP
+1816   0DE3 20 F3 0F            JSR     COUT
+1817   0DE6 20 F3 0F            JSR     COUT
+1818   0DE9 20 F3 0F            JSR     COUT
+1819   0DEC AD 09 13    DS5     LDA     TMP
+1820   0DEF 20 F3 0F            JSR     COUT
+1821   0DF2 C9 61               CMP     #'a'
+1822   0DF4 D0 05               BNE     DS6
+1823   0DF6 A2 17               LDX     #SASCII-STRS
+1824   0DF8 4C 0A 10            JMP     PUTS
+1825   0DFB 60          DS6     RTS
+1826   0DFC             ;
+1827   0DFC             ;  LABELS: file letters and rank digits, the colour of the player
+1828   0DFC             ;
+1829   0DFC A9 02       LABELS  LDA     #BROW-1
+1830   0DFE 20 2B 0E            JSR     LB1
+1831   0E01 A9 13               LDA     #BROW+16
+1832   0E03 20 2B 0E            JSR     LB1
+1833   0E06 A9 03               LDA     #BCOL-2
+1834   0E08 20 55 0E            JSR     LB4
+1835   0E0B A9 2E               LDA     #BCOL+41
+1836   0E0D 20 55 0E            JSR     LB4
+1837   0E10 A9 06               LDA     #ROWYOU
+1838   0E12 20 82 0F            JSR     VALPOS
+1839   0E15 A2 00               LDX     #$00
+1840   0E17 AD E2 12            LDA     COLOUR
+1841   0E1A F0 02               BEQ     LB0
+1842   0E1C A2 05               LDX     #$05
+1843   0E1E A0 05       LB0     LDY     #$05
+1844   0E20 BD CD 10    LB01    LDA     COLTXT,X
+1845   0E23 20 F3 0F            JSR     COUT
+1846   0E26 E8                  INX
+1847   0E27 88                  DEY
+1848   0E28 D0 F6               BNE     LB01
+1849   0E2A 60                  RTS
+1850   0E2B 8D 0F 13    LB1     STA     CURY
+1851   0E2E A9 07               LDA     #BCOL+2
+1852   0E30 8D 0E 13            STA     CURX
+1853   0E33 A0 00               LDY     #$00
+1854   0E35 20 B8 0F    LB2     JSR     GOTO
+1855   0E38 98                  TYA
+1856   0E39 AE E2 12            LDX     COLOUR
+1857   0E3C F0 02               BEQ     LB3
+1858   0E3E 49 07               EOR     #$07
+1859   0E40 18          LB3     CLC
+1860   0E41 69 61               ADC     #'a'
+1861   0E43 20 F3 0F            JSR     COUT
+1862   0E46 AD 0E 13            LDA     CURX
+1863   0E49 18                  CLC
+1864   0E4A 69 05               ADC     #$05
+1865   0E4C 8D 0E 13            STA     CURX
+1866   0E4F C8                  INY
+1867   0E50 C0 08               CPY     #$08
+1868   0E52 D0 E1               BNE     LB2
+1869   0E54 60                  RTS
+1870   0E55 8D 0E 13    LB4     STA     CURX
+1871   0E58 A9 03               LDA     #BROW
+1872   0E5A 8D 0F 13            STA     CURY
+1873   0E5D A0 00               LDY     #$00
+1874   0E5F 20 B8 0F    LB5     JSR     GOTO
+1875   0E62 98                  TYA
+1876   0E63 AE E2 12            LDX     COLOUR
+1877   0E66 D0 02               BNE     LB6
+1878   0E68 49 07               EOR     #$07
+1879   0E6A 18          LB6     CLC
+1880   0E6B 69 31               ADC     #'1'
+1881   0E6D 20 F3 0F            JSR     COUT
+1882   0E70 EE 0F 13            INC     CURY
+1883   0E73 EE 0F 13            INC     CURY
+1884   0E76 C8                  INY
+1885   0E77 C0 08               CPY     #$08
+1886   0E79 D0 E4               BNE     LB5
+1887   0E7B 60                  RTS
+1888   0E7C             ;
+1889   0E7C             ;
+1890   0E7C             ;  SHOWP: the panel
+1891   0E7C             ;
+1892   0E7C A9 09       SHOWP   LDA     #ROWLAS      ;the player's last move
+1893   0E7E 20 82 0F            JSR     VALPOS
+1894   0E81 AC ED 12            LDY     LPP
+1895   0E84 AD EE 12            LDA     LPF
+1896   0E87 AE EF 12            LDX     LPT
+1897   0E8A 20 CF 0E            JSR     SHOWMV
+1898   0E8D A9 0A               LDA     #ROWLAS+1    ;the move of MicroChess
+1899   0E8F 20 82 0F            JSR     VALPOS
+1900   0E92 AC F0 12            LDY     LCP
+1901   0E95 AD F1 12            LDA     LCF
+1902   0E98 AE F2 12            LDX     LCT
+1903   0E9B 20 CF 0E            JSR     SHOWMV
+1904   0E9E A9 0C               LDA     #ROWMOV      ;move number
+1905   0EA0 20 82 0F            JSR     VALPOS
+1906   0EA3 AD E6 12            LDA     MOVNO
+1907   0EA6 20 50 10            JSR     DEC3
+1908   0EA9 20 05 10            JSR     SPACE
+1909   0EAC             ;
+1910   0EAC             ;  SHOWST: the status text
+1911   0EAC             ;
+1912   0EAC A9 34       SHOWST  LDA     #PCOL
+1913   0EAE 8D 0E 13            STA     CURX
+1914   0EB1 A9 10               LDA     #ROWST
+1915   0EB3 8D 0F 13            STA     CURY
+1916   0EB6 20 B8 0F            JSR     GOTO
+1917   0EB9 AE E5 12            LDX     STATUS
+1918   0EBC A0 1A               LDY     #26          ;26 long
+1919   0EBE BD DB 10    ST1     LDA     STTAB,X
+1920   0EC1 F0 03               BEQ     ST2
+1921   0EC3 E8                  INX
+1922   0EC4 D0 02               BNE     ST3
+1923   0EC6 A9 20       ST2     LDA     #' '
+1924   0EC8 20 F3 0F    ST3     JSR     COUT
+1925   0ECB 88                  DEY
+1926   0ECC D0 F0               BNE     ST1
+1927   0ECE 60                  RTS
+1928   0ECF             ;
+1929   0ECF             ;  SHOWMV: show move A - X (internal squares) of piece Y, e.g.
+1930   0ECF             ;  "Knight g1-f3". A = FF: no move
+1931   0ECF             ;
+1932   0ECF 8D 07 13    SHOWMV  STA     MVF
+1933   0ED2 8E 08 13            STX     MVT
+1934   0ED5 AA                  TAX
+1935   0ED6 30 3A               BMI     SM3
+1936   0ED8 98                  TYA                  ;piece name, 6 long
+1937   0ED9 29 7F               AND     #$7F
+1938   0EDB A2 06               LDX     #$06
+1939   0EDD DD 9C 10    SM1     CMP     PNAMES,X
+1940   0EE0 F0 03               BEQ     SM2
+1941   0EE2 CA                  DEX
+1942   0EE3 D0 F8               BNE     SM1
+1943   0EE5 8A          SM2     TXA
+1944   0EE6 0A                  ASL     A
+1945   0EE7 8D 09 13            STA     TMP
+1946   0EEA 0A                  ASL     A
+1947   0EEB 6D 09 13            ADC     TMP
+1948   0EEE AA                  TAX
+1949   0EEF A0 06               LDY     #$06
+1950   0EF1 BD A3 10    SM2A    LDA     PNAME,X
+1951   0EF4 20 F3 0F            JSR     COUT
+1952   0EF7 E8                  INX
+1953   0EF8 88                  DEY
+1954   0EF9 D0 F6               BNE     SM2A
+1955   0EFB 20 05 10            JSR     SPACE
+1956   0EFE AD 07 13            LDA     MVF
+1957   0F01 20 1B 0F            JSR     SQOUT
+1958   0F04 A9 2D               LDA     #'-'
+1959   0F06 20 F3 0F            JSR     COUT
+1960   0F09 AD 08 13            LDA     MVT
+1961   0F0C 20 1B 0F            JSR     SQOUT
+1962   0F0F 4C 05 10            JMP     SPACE
+1963   0F12 A0 0D       SM3     LDY     #13          ;no move: spaces
+1964   0F14 20 05 10    SM4     JSR     SPACE
+1965   0F17 88                  DEY
+1966   0F18 D0 FA               BNE     SM4
+1967   0F1A 60                  RTS
+1968   0F1B             ;
+1969   0F1B             ;  SQOUT: print internal square A, e.g. "e4"
+1970   0F1B             ;
+1971   0F1B 20 A3 0C    SQOUT   JSR     ITOR
+1972   0F1E 48                  PHA
+1973   0F1F 29 07               AND     #$07
+1974   0F21 18                  CLC
+1975   0F22 69 61               ADC     #'a'
+1976   0F24 20 F3 0F            JSR     COUT
+1977   0F27 68                  PLA
+1978   0F28 4A                  LSR     A
+1979   0F29 4A                  LSR     A
+1980   0F2A 4A                  LSR     A
+1981   0F2B 18                  CLC
+1982   0F2C 69 31               ADC     #'1'
+1983   0F2E 4C F3 0F            JMP     COUT
+1984   0F31             ;
+1985   0F31             ;  UPMOVE: show the move being typed at "You"
+1986   0F31             ;
+1987   0F31 AD E7 12    UPMOVE  LDA     ENTN
+1988   0F34 D0 1B               BNE     UM0
+1989   0F36 AD 14 13            LDA     TYPED        ;all keys gone: the last move again
+1990   0F39 F0 46               BEQ     UM4
+1991   0F3B A9 00               LDA     #$00
+1992   0F3D 8D 14 13            STA     TYPED
+1993   0F40 A9 09               LDA     #ROWLAS
+1994   0F42 20 82 0F            JSR     VALPOS
+1995   0F45 AC ED 12            LDY     LPP
+1996   0F48 AD EE 12            LDA     LPF
+1997   0F4B AE EF 12            LDX     LPT
+1998   0F4E 4C CF 0E            JMP     SHOWMV
+1999   0F51 8D 14 13    UM0     STA     TYPED
+2000   0F54 A9 09               LDA     #ROWLAS
+2001   0F56 20 82 0F            JSR     VALPOS
+2002   0F59 A2 0D               LDX     #13
+2003   0F5B 20 05 10    UM1     JSR     SPACE
+2004   0F5E CA                  DEX
+2005   0F5F D0 FA               BNE     UM1
+2006   0F61 A9 09               LDA     #ROWLAS
+2007   0F63 20 82 0F            JSR     VALPOS
+2008   0F66 A0 00               LDY     #$00
+2009   0F68 CC E7 12    UM2     CPY     ENTN
+2010   0F6B F0 14               BEQ     UM4
+2011   0F6D B9 E8 12            LDA     ENTBUF,Y
+2012   0F70 09 20               ORA     #$20         ;lower case
+2013   0F72 20 F3 0F            JSR     COUT
+2014   0F75 C0 01               CPY     #$01
+2015   0F77 D0 05               BNE     UM3
+2016   0F79 A9 2D               LDA     #'-'
+2017   0F7B 20 F3 0F            JSR     COUT
+2018   0F7E C8          UM3     INY
+2019   0F7F D0 E7               BNE     UM2
+2020   0F81 60          UM4     RTS
+2021   0F82             ;
+2022   0F82             ;  VALPOS: cursor to the value in row A of the panel, keeps X and Y
+2023   0F82             ;
+2024   0F82 8D 0F 13    VALPOS   STA     CURY
+2025   0F85 A9 3C               LDA     #VALX
+2026   0F87 8D 0E 13            STA     CURX
+2027   0F8A 4C B8 0F            JMP     GOTO
+2028   0F8D             ;
+2029   0F8D             ;  BUSY: MicroChess thinks: no cursor, a dash at the key prompt
+2030   0F8D             ;
+2031   0F8D A2 1B       BUSY    LDX     #SCUROF-STRS
+2032   0F8F 20 0A 10            JSR     PUTS
+2033   0F92 A9 0F               LDA     #ROWKEY
+2034   0F94 20 82 0F            JSR     VALPOS
+2035   0F97 A9 2D               LDA     #'-'
+2036   0F99 4C F3 0F            JMP     COUT
+2037   0F9C             ;
+2038   0F9C             ;
+2039   0F9C             ;  VKEY: wait for a key at the key prompt (the KIM-1 echoes it),
+2040   0F9C             ;  lower case to upper case
+2041   0F9C             ;
+2042   0F9C A9 0F       VKEY   LDA     #ROWKEY
+2043   0F9E 20 82 0F            JSR     VALPOS
+2044   0FA1 20 05 10            JSR     SPACE
+2045   0FA4 20 B8 0F            JSR     GOTO
+2046   0FA7 A2 22               LDX     #SCURON-STRS
+2047   0FA9 20 0A 10            JSR     PUTS
+2048   0FAC 20 5A 1E            JSR     GETCH
+2049   0FAF 29 7F               AND     #$7F
+2050   0FB1 C9 61               CMP     #'a'
+2051   0FB3 90 02               BCC     KI1
+2052   0FB5 29 DF               AND     #$DF
+2053   0FB7 60          KI1     RTS
+2054   0FB8             ;
+2055   0FB8             ;  GOTO: cursor to CURX, CURY: ESC [ row ; col H. Keeps X and Y
+2056   0FB8             ;
+2057   0FB8 8E 10 13    GOTO    STX     SAVX
+2058   0FBB A9 1B               LDA     #$1B
+2059   0FBD 20 F3 0F            JSR     COUT
+2060   0FC0 A9 5B               LDA     #'['
+2061   0FC2 20 F3 0F            JSR     COUT
+2062   0FC5 AD 0F 13            LDA     CURY
+2063   0FC8 20 DF 0F            JSR     DECOUT
+2064   0FCB A9 3B               LDA     #$3B         ;";"
+2065   0FCD 20 F3 0F            JSR     COUT
+2066   0FD0 AD 0E 13            LDA     CURX
+2067   0FD3 20 DF 0F            JSR     DECOUT
+2068   0FD6 A9 48               LDA     #'H'
+2069   0FD8 20 F3 0F            JSR     COUT
+2070   0FDB AE 10 13            LDX     SAVX
+2071   0FDE 60                  RTS
+2072   0FDF             ;
+2073   0FDF             ;  DECOUT: print A (0-99) in decimal, changes X
+2074   0FDF             ;
+2075   0FDF A2 2F       DECOUT  LDX     #$2F
+2076   0FE1 38                  SEC
+2077   0FE2 E8          DEC1    INX
+2078   0FE3 E9 0A               SBC     #10
+2079   0FE5 B0 FB               BCS     DEC1
+2080   0FE7 69 3A               ADC     #$3A
+2081   0FE9 48                  PHA
+2082   0FEA 8A                  TXA
+2083   0FEB C9 30               CMP     #'0'
+2084   0FED F0 03               BEQ     DEC2
+2085   0FEF 20 F3 0F            JSR     COUT
+2086   0FF2 68          DEC2    PLA
+2087   0FF3             ;
+2088   0FF3             ;  COUT: print A with OUTCH, keeps A, X and Y
+2089   0FF3             ;
+2090   0FF3 48          COUT    PHA
+2091   0FF4 8E 11 13            STX     IOX
+2092   0FF7 8C 12 13            STY     IOY
+2093   0FFA 20 A0 1E            JSR     OUTCH
+2094   0FFD AE 11 13            LDX     IOX
+2095   1000 AC 12 13            LDY     IOY
+2096   1003 68                  PLA
+2097   1004 60                  RTS
+2098   1005             ;
+2099   1005 A9 20       SPACE   LDA     #' '
+2100   1007 4C F3 0F            JMP     COUT
+2101   100A             ;
+2102   100A             ;  PUTS: print the string at STRS+X up to $00, changes X
+2103   100A             ;
+2104   100A BD 75 11    PUTS    LDA     STRS,X
+2105   100D F0 06               BEQ     PUTS1
+2106   100F 20 F3 0F            JSR     COUT
+2107   1012 E8                  INX
+2108   1013 D0 F5               BNE     PUTS
+2109   1015 60          PUTS1   RTS
+2110   1016             ;
+2111   1016             ;  PRTXT: print the texts: column, row, text, $00 ... $FF
+2112   1016             ;
+2113   1016 A9 9E       PRTXT   LDA     #TEXTS&$FF
+2114   1018 85 DA               STA     VPTR
+2115   101A A9 11               LDA     #TEXTS/256
+2116   101C 85 DB               STA     VPTR+1
+2117   101E A0 00               LDY     #$00
+2118   1020 B1 DA       PT1     LDA     (VPTR),Y
+2119   1022 30 24               BMI     PT4
+2120   1024 8D 0E 13            STA     CURX
+2121   1027 20 49 10            JSR     INCPTR
+2122   102A B1 DA               LDA     (VPTR),Y
+2123   102C 8D 0F 13            STA     CURY
+2124   102F 20 49 10            JSR     INCPTR
+2125   1032 20 B8 0F            JSR     GOTO
+2126   1035 B1 DA       PT2     LDA     (VPTR),Y
+2127   1037 F0 09               BEQ     PT3
+2128   1039 20 F3 0F            JSR     COUT
+2129   103C 20 49 10            JSR     INCPTR
+2130   103F 4C 35 10            JMP     PT2
+2131   1042 20 49 10    PT3     JSR     INCPTR
+2132   1045 4C 20 10            JMP     PT1
+2133   1048 60          PT4     RTS
+2134   1049 E6 DA       INCPTR  INC     VPTR
+2135   104B D0 02               BNE     INCP1
+2136   104D E6 DB               INC     VPTR+1
+2137   104F 60          INCP1   RTS
+2138   1050             ;
+2139   1050             ;  DEC3: print A (0-199) in decimal, changes X
+2140   1050             ;
+2141   1050 C9 64       DEC3    CMP     #100
+2142   1052 90 8B               BCC     DECOUT
+2143   1054 E9 64               SBC     #100
+2144   1056 48                  PHA
+2145   1057 A9 31               LDA     #'1'
+2146   1059 20 F3 0F            JSR     COUT
+2147   105C 68                  PLA
+2148   105D A2 2F               LDX     #$2F         ;two digits, also a leading 0
+2149   105F 38                  SEC
+2150   1060 E8          DEC3A   INX
+2151   1061 E9 0A               SBC     #10
+2152   1063 B0 FB               BCS     DEC3A
+2153   1065 69 3A               ADC     #$3A
+2154   1067 48                  PHA
+2155   1068 8A                  TXA
+2156   1069 20 F3 0F            JSR     COUT
+2157   106C 68                  PLA
+2158   106D 4C F3 0F            JMP     COUT
+2159   1070             ;
+2160   1070             ;----------------------------------------------------------------------
+2161   1070             ; TABLES
+2162   1070             ;----------------------------------------------------------------------
+2163   1070             ;
+2164   1070 01 FF 10 F0 DIRS    .BYTE   $01,$FF,$10,$F0,$11,$EF,$0F,$F1 ;straight, diagonal
+2164   1074 11 EF 0F F1
+2165   1078 21 1F 12 0E KNDIR   .BYTE   $21,$1F,$12,$0E,$DF,$E1,$EE,$F2 ;knight
+2165   107C DF E1 EE F2
+2166   1080 F1 EF 0F 11 PWAT    .BYTE   $F1,$EF,$0F,$11 ;where an attacking pawn stands
+2167   1084 51 52 42 4E PROKEY  .TEXT   "QRBN"
+2168   1088 11 12 14 16 PROFST  .BYTE   $11,$12,$14,$16 ;first index of Q R B N
+2169   108C             ;
+2170   108C             ;  piece number 0-15 to letter: K Q R R B B N N P*8
+2171   108C             ;
+2172   108C 4B 51 52 52 PTYPE   .TEXT   "KQRRBBNNPPPPPPPP"
+2172   1090 42 42 4E 4E
+2172   1094 50 50 50 50
+2172   1098 50 50 50 50
+2173   109C 20 4B 51 52 PNAMES  .TEXT   " KQRBNP"
+2173   10A0 42 4E 50
+2174   10A3 20 20 20 20 PNAME   .TEXT   "      "
+2174   10A7 20 20
+2175   10A9 4B 69 6E 67         .TEXT   "King  "
+2175   10AD 20 20
+2176   10AF 51 75 65 65         .TEXT   "Queen "
+2176   10B3 6E 20
+2177   10B5 52 6F 6F 6B         .TEXT   "Rook  "
+2177   10B9 20 20
+2178   10BB 42 69 73 68         .TEXT   "Bishop"
+2178   10BF 6F 70
+2179   10C1 4B 6E 69 67         .TEXT   "Knight"
+2179   10C5 68 74
+2180   10C7 50 61 77 6E         .TEXT   "Pawn  "
+2180   10CB 20 20
+2181   10CD 57 68 69 74 COLTXT  .TEXT   "WhiteBlack"
+2181   10D1 65 42 6C 61
+2181   10D5 63 6B
+2182   10D7 7C 2F 2D 5C SPINCH  .BYTE   $7C,$2F,$2D,$5C
+2183   10DB             ;
+2184   10DB             ;  status texts
+2185   10DB             ;
+2186   10DB 00          STTAB   .BYTE   0
+2187   10DC 43 68 65 63 STCHK   .TEXT   "Check"
+2187   10E0 6B
+2188   10E1 00                  .BYTE   0
+2189   10E2 43 68 65 63 STLOS   .TEXT   "Checkmate, MicroChess wins"
+2189   10E6 6B 6D 61 74
+2189   10EA 65 2C 20 4D
+2189   10EE 69 63 72 6F
+2189   10F2 43 68 65 73
+2189   10F6 73 20 77 69
+2189   10FA 6E 73
+2190   10FC 00                  .BYTE   0
+2191   10FD 43 68 65 63 STWIN   .TEXT   "Checkmate, you win"
+2191   1101 6B 6D 61 74
+2191   1105 65 2C 20 79
+2191   1109 6F 75 20 77
+2191   110D 69 6E
+2192   110F 00                  .BYTE   0
+2193   1110 53 74 61 6C STPAT   .TEXT   "Stalemate, a draw"
+2193   1114 65 6D 61 74
+2193   1118 65 2C 20 61
+2193   111C 20 64 72 61
+2193   1120 77
+2194   1121 00                  .BYTE   0
+2195   1122 49 20 72 65 STRES   .TEXT   "I resign, you win"
+2195   1126 73 69 67 6E
+2195   112A 2C 20 79 6F
+2195   112E 75 20 77 69
+2195   1132 6E
+2196   1133 00                  .BYTE   0
+2197   1134 4D 6F 76 65 STILL   .TEXT   "Move not possible"
+2197   1138 20 6E 6F 74
+2197   113C 20 70 6F 73
+2197   1140 73 69 62 6C
+2197   1144 65
+2198   1145 00                  .BYTE   0
+2199   1146 50 72 6F 6D STPRO   .TEXT   "Promote to Q, R, B or N"
+2199   114A 6F 74 65 20
+2199   114E 74 6F 20 51
+2199   1152 2C 20 52 2C
+2199   1156 20 42 20 6F
+2199   115A 72 20 4E
+2200   115D 00                  .BYTE   0
+2201   115E 4E 6F 20 70 STNOP   .TEXT   "No piece to promote to"
+2201   1162 69 65 63 65
+2201   1166 20 74 6F 20
+2201   116A 70 72 6F 6D
+2201   116E 6F 74 65 20
+2201   1172 74 6F
+2202   1174 00                  .BYTE   0
+2203   1175             ;
+2204   1175             ;  VT100 sequences
+2205   1175             ;
+2206   1175             STRS
+2207   1175 1B          SCLS    .BYTE   $1B
+2208   1176 5B 30 6D            .TEXT   "[0m"
+2209   1179 1B                  .BYTE   $1B
+2210   117A 5B 32 4A            .TEXT   "[2J"
+2211   117D 00                  .BYTE   0
+2212   117E 1B          SREV    .BYTE   $1B
+2213   117F 5B 37 6D            .TEXT   "[7m"
+2214   1182 00                  .BYTE   0
+2215   1183 1B          SNORM   .BYTE   $1B
+2216   1184 5B 30 6D            .TEXT   "[0m"
+2217   1187 00                  .BYTE   0
+2218   1188 1B          SGRAPH  .BYTE   $1B
+2219   1189 28 30               .TEXT   "(0"
+2220   118B 00                  .BYTE   0
+2221   118C 1B          SASCII  .BYTE   $1B
+2222   118D 28 42               .TEXT   "(B"
+2223   118F 00                  .BYTE   0
+2224   1190 1B          SCUROF  .BYTE   $1B
+2225   1191 5B 3F 32 35         .TEXT   "[?25l"
+2225   1195 6C
+2226   1196 00                  .BYTE   0
+2227   1197 1B          SCURON  .BYTE   $1B
+2228   1198 5B 3F 32 35         .TEXT   "[?25h"
+2228   119C 68
+2229   119D 00                  .BYTE   0
+2230   119E             ;
+2231   119E             ;  screen texts: column, row, text, $00 ... $FF
+2232   119E             ;
+2233   119E 34 02       TEXTS   .BYTE   PCOL,2
+2234   11A0 4D 69 63 72         .TEXT   "MicroChess, Peter Jennings"
+2234   11A4 6F 43 68 65
+2234   11A8 73 73 2C 20
+2234   11AC 50 65 74 65
+2234   11B0 72 20 4A 65
+2234   11B4 6E 6E 69 6E
+2234   11B8 67 73
+2235   11BA 00                  .BYTE   0
+2236   11BB 34 03               .BYTE   PCOL,3
+2237   11BD 4B 49 4D 2D         .TEXT   "KIM-1 VT100 version 2"
+2237   11C1 31 20 56 54
+2237   11C5 31 30 30 20
+2237   11C9 76 65 72 73
+2237   11CD 69 6F 6E 20
+2237   11D1 32
+2238   11D2 00                  .BYTE   0
+2239   11D3 34 06               .BYTE   PCOL,ROWYOU
+2240   11D5 59 6F 75 20         .TEXT   "You   :"
+2240   11D9 20 20 3A
+2241   11DC 00                  .BYTE   0
+2242   11DD 34 09               .BYTE   PCOL,ROWLAS
+2243   11DF 59 6F 75 20         .TEXT   "You   :"
+2243   11E3 20 20 3A
+2244   11E6 00                  .BYTE   0
+2245   11E7 34 0A               .BYTE   PCOL,ROWLAS+1
+2246   11E9 49 20 6D 6F         .TEXT   "I move:"
+2246   11ED 76 65 3A
+2247   11F0 00                  .BYTE   0
+2248   11F1 34 0C               .BYTE   PCOL,ROWMOV
+2249   11F3 4D 6F 76 65         .TEXT   "Move  :"
+2249   11F7 20 20 3A
+2250   11FA 00                  .BYTE   0
+2251   11FB 34 0F               .BYTE   PCOL,ROWKEY
+2252   11FD 4B 65 79 20         .TEXT   "Key   >"
+2252   1201 20 20 3E
+2253   1204 00                  .BYTE   0
+2254   1205 34 12               .BYTE   PCOL,18
+2255   1207 65 32 65 34         .TEXT   "e2e4 RET  your move"
+2255   120B 20 52 45 54
+2255   120F 20 20 79 6F
+2255   1213 75 72 20 6D
+2255   1217 6F 76 65
+2256   121A 00                  .BYTE   0
+2257   121B 34 13               .BYTE   PCOL,19
+2258   121D 42 53 20 20         .TEXT   "BS        back one key"
+2258   1221 20 20 20 20
+2258   1225 20 20 62 61
+2258   1229 63 6B 20 6F
+2258   122D 6E 65 20 6B
+2258   1231 65 79
+2259   1233 00                  .BYTE   0
+2260   1234 34 14               .BYTE   PCOL,20
+2261   1236 4E 20 20 20         .TEXT   "N         new game"
+2261   123A 20 20 20 20
+2261   123E 20 20 6E 65
+2261   1242 77 20 67 61
+2261   1246 6D 65
+2262   1248 00                  .BYTE   0
+2263   1249 34 15               .BYTE   PCOL,21
+2264   124B 53 20 20 20         .TEXT   "S         swap sides"
+2264   124F 20 20 20 20
+2264   1253 20 20 73 77
+2264   1257 61 70 20 73
+2264   125B 69 64 65 73
+2265   125F 00                  .BYTE   0
+2266   1260 34 16               .BYTE   PCOL,22
+2267   1262 52 20 20 20         .TEXT   "R         redraw"
+2267   1266 20 20 20 20
+2267   126A 20 20 72 65
+2267   126E 64 72 61 77
+2268   1272 00                  .BYTE   0
+2269   1273 34 17               .BYTE   PCOL,23
+2270   1275 51 20 20 20         .TEXT   "Q         quit"
+2270   1279 20 20 20 20
+2270   127D 20 20 71 75
+2270   1281 69 74
+2271   1283 00                  .BYTE   0
+2272   1284 FF                  .BYTE   $FF
+2273   1285             ;
+2274   1285             ; MicroChess: initial positions
+2275   1285             ;
+2276   1285 03 04 00 07 SETW    .BYTE   $03, $04, $00, $07, $02, $05, $01, $06
+2276   1289 02 05 01 06
+2277   128D 10 17 11 16         .BYTE   $10, $17, $11, $16, $12, $15, $14, $13
+2277   1291 12 15 14 13
+2278   1295 73 74 70 77         .BYTE   $73, $74, $70, $77, $72, $75, $71, $76
+2278   1299 72 75 71 76
+2279   129D 60 67 61 66         .BYTE   $60, $67, $61, $66, $62, $65, $64, $63
+2279   12A1 62 65 64 63
+2280   12A5             ;
+2281   12A5 00 F0 FF 01 MOVEX   .BYTE   $00, $F0, $FF, $01, $10, $11, $0F, $EF, $F1
+2281   12A9 10 11 0F EF
+2281   12AD F1
+2282   12AE DF E1 EE F2         .BYTE   $DF, $E1, $EE, $F2, $12, $0E, $1F, $21
+2282   12B2 12 0E 1F 21
+2283   12B6             ;
+2284   12B6 0B 0A 06 06 POINTS  .BYTE   $0B, $0A, $06, $06, $04, $04, $04, $04
+2284   12BA 04 04 04 04
+2285   12BE 02 02 02 02         .BYTE   $02, $02, $02, $02, $02, $02, $02, $02
+2285   12C2 02 02 02 02
+2286   12C6             ;
+2287   12C6             ;  the opening book, read from the end: the opponent's to square, then
+2288   12C6             ;  the piece and the to square of the reply ($CC: the start)
+2289   12C6             ;
+2290   12C6 99 25 0B 25 OPNING  .BYTE   $99, $25, $0B, $25, $01, $00, $33, $25
+2290   12CA 01 00 33 25
+2291   12CE 07 36 34 0D         .BYTE   $07, $36, $34, $0D, $34, $34, $0E, $52
+2291   12D2 34 34 0E 52
+2292   12D6 25 0D 45 35         .BYTE   $25, $0D, $45, $35, $04, $55, $22, $06
+2292   12DA 04 55 22 06
+2293   12DE 43 33 0F CC         .BYTE   $43, $33, $0F, $CC
+2294   12E2             ;
+2295   12E2             ;----------------------------------------------------------------------
+2296   12E2             ; VARIABLES
+2297   12E2             ;----------------------------------------------------------------------
+2298   12E2             ;
+2299   12E2             COLOUR  .BLOCK  1            ;$FF: MicroChess plays white
+2300   12E3             VMODE   .BLOCK  1            ;0 player, 1 MicroChess thinks, 2 game over
+2301   12E4             FRESH   .BLOCK  1            ;<> 0: no move made yet
+2302   12E5             STATUS  .BLOCK  1            ;status text, see STTAB
+2303   12E6             MOVNO   .BLOCK  1            ;move number
+2304   12E7             ENTN    .BLOCK  1            ;keys typed
+2305   12E8             ENTBUF  .BLOCK  4            ;the move typed
+2306   12EC             EPT     .BLOCK  1            ;en passant square for the player
+2307   12ED             LPP     .BLOCK  1            ;the player's last move: piece letter,
+2308   12EE             LPF     .BLOCK  1            ;from, to (FF: none)
+2309   12EF             LPT     .BLOCK  1
+2310   12F0             LCP     .BLOCK  1            ;the last move of MicroChess
+2311   12F1             LCF     .BLOCK  1
+2312   12F2             LCT     .BLOCK  1
+2313   12F3             LSIDE   .BLOCK  1            ;LEGAL: $00 MicroChess, $10 player
+2314   12F4             LF      .BLOCK  1            ;from square
+2315   12F5             LT      .BLOCK  1            ;to square
+2316   12F6             LIDX    .BLOCK  1            ;the piece
+2317   12F7             LTYPE   .BLOCK  3            ;piece number, from, to
+2318   12FA             LDIF    .BLOCK  1            ;to - from
+2319   12FB             EPV     .BLOCK  1            ;square of the pawn taken en passant
+2320   12FC             FWD     .BLOCK  1            ;pawn direction
+2321   12FD             SV1     .BLOCK  1            ;SAFE: saved SQTAB bytes
+2322   12FE             SV2     .BLOCK  1
+2323   12FF             SV3     .BLOCK  1
+2324   1300             ATQ     .BLOCK  1            ;ATTACK: the square
+2325   1301             ATS     .BLOCK  1
+2326   1302             AMI     .BLOCK  1            ;ANYMOV: piece
+2327   1303             CCSQ    .BLOCK  1            ;CASTCK
+2328   1304             CCRK    .BLOCK  1
+2329   1305             CCDIR   .BLOCK  1
+2330   1306             PROIDX  .BLOCK  1            ;promotion: the new piece
+2331   1307             MVF     .BLOCK  1
+2332   1308             MVT     .BLOCK  1
+2333   1309             TMP     .BLOCK  1
+2334   130A             TMP2    .BLOCK  1
+2335   130B             IDX     .BLOCK  1
+2336   130C             SQ      .BLOCK  1
+2337   130D             PIECE2  .BLOCK  1
+2338   130E             CURX    .BLOCK  1
+2339   130F             CURY    .BLOCK  1
+2340   1310             SAVX    .BLOCK  1
+2341   1311             IOX     .BLOCK  1
+2342   1312             IOY     .BLOCK  1
+2343   1313             SPIN    .BLOCK  1
+2344   1314             TYPED   .BLOCK  1            ;<> 0: a move is being typed
+2345   1315             MOVED   .BLOCK  32           ;<> 0: the piece has moved
+2346   1335             SNAP    .BLOCK  32           ;squares before MicroChess moves
+2347   1355             SHADOW  .BLOCK  64           ;what is on each screen square
+2348   1395             ;
+2349   1395                     .END
+
+ptasm: Number of errors = 0
+
+Label        Value      Label        Value      Label        Value
+------------------      ------------------      ------------------
+AGNN          0730      AGNR          071A      AM1           0C39
+AM2           0C4E      AM3           0C5A      AM4           0C5F
+AM5           0C65      AMI           1302      ANYMOV        0C34
+AT1           0B98      AT2           0BAF      AT3           0BC1
+AT4           0BED      AT5           0BF5      AT6           0C01
+AT7           0C11      ATQ           1300      ATS           1301
+ATTACK        0B93      ATYES         0C19      BADKEY        0280
+BCAP0         00E2      BCAP1         00E0      BCAP2         00DE
+BCCX          00E5      BCOL          0005      BESTM         00CD
+BESTP         00CF      BESTV         00CE      BISHOP        0721
+BK            0060      BMAXC         00E4      BMAXP         00E6
+BMOB          00E3      BOARD         0050      BROW          0003
+BUSY          0F8D      CASTCK        0AA7      CC            00E5
+CC1           0AD1      CC2           0AD8      CC3           0AF8
+CC4           0B0B      CC9           0B22      CCDIR         1305
+CCRK          1304      CCSQ          1303      CH1           0218
+CHECK         0833      CHESS         020A      CHKCHK        07D1
+CKMATE        0853      CLEAR         06DF      CMOVE         07A5
+COLOUR        12E2      COLTXT        10CD      COUNT         00DE
+COUNTS        0634      COUT          0FF3      CP1           0573
+CP2           0581      CP3           058F      CP4           0598
+CPROMO        056E      CURX          130E      CURY          130F
+DEC1          0FE2      DEC2          0FF2      DEC3          1050
+DEC3A         1060      DECOUT        0FDF      DIRS          1070
+DIS1          00CF      DIS2          00CE      DIS3          00CD
+DISP2         06C9      DISP3         06C6      DM1           04CD
+DM3           04E9      DM4           0505      DM5           052C
+DMCA          04B8      DMKS          04AA      DOMOVE        0484
+DRAWSQ        0D7A      DS0           0DB1      DS1           0DB3
+DS2           0DC5      DS4           0DE0      DS5           0DEC
+DS6           0DFB      EC1           043C      EC2           043E
+EC3           0441      EC4           0450      ELOOP         064E
+EN1           03B3      EN2           03C8      EN3           03DB
+EN3A          03E3      EN3B          03E8      EN3C          03F2
+EN3D          03F6      EN3E          0406      EN4           040E
+EN5           0411      ENDCHK        0421      ENTBUF        12E8
+ENTER         0382      ENTN          12E7      EPT           12EC
+EPV           12FB      ETC           078F      FOUN          0656
+FOUNX         06AF      FRESH         12E4      FWD           12FC
+GENR2         0804      GENRM         0801      GETCH         1E5A
+GNM           06E4      GNMX          06DD      GNMZ          06DB
+GO            08A3      GOTO          0FB8      GOVER         0288
+HERE          06D6      IDX           130B      ILL           0787
+ILL1          0771      ILLEGAL       07F5      IN0           0332
+IN1           033D      IN2           0346      IN3           035B
+IN4           0366      IN9           037F      INCHEK        00B4
+INCP1         104F      INCPTR        1049      INOK          036D
+INOK1         037C      INPUT         0326      IOX           1311
+IOY           1312      IR1           0CBC      ITOR          0CA3
+JANUS         0630      KI1           0FB7      KIMMON        1C4F
+KINCHK        0B8E      KING          0708      KNDIR         1078
+KNIGHT        072C      LABELS        0DFC      LB0           0E1E
+LB01          0E20      LB1           0E2B      LB2           0E35
+LB3           0E40      LB4           0E55      LB5           0E5F
+LB6           0E6A      LCF           12F1      LCP           12F0
+LCT           12F2      LDIF          12FA      LEGAL         0959
+LESS          0661      LF            12F4      LG1           099D
+LGB           09C9      LGB1          09CB      LGK           09F0
+LGK1          09F2      LGK2          0A08      LGL           09D7
+LGN           09E1      LGN1          09E3      LGNO          09BF
+LGNOP         0A0E      LGP           0A10      LGP1          0A19
+LGP2          0A2B      LGP2A         0A53      LGP3          0A59
+LGP4          0A6C      LGQ           09C1      LGR           09C5
+LGSAFE        0A0B      LIDX          12F6      LINE          0777
+LINEOK        0A89      LN1           0A8C      LN2           0AA3
+LN3           0AA5      LOOP          07B7      LOOPX         06A5
+LPF           12EE      LPP           12ED      LPT           12EF
+LSIDE         12F3      LT            12F5      LTYPE         12F7
+MATE          08F0      MAXC          00E4      MK1           0551
+MK2           0559      MK3           0566      MK4           056A
+MKTAB         054D      MOB           00E3      MOVE          0827
+MOVED         1315      MOVEN         00B6      MOVEX         12A5
+MOVNO         12E6      MOVPC         052D      MV2           08DB
+MVF           1307      MVT           1308      NEWGAM        0293
+NEWP          06E8      NEWVT         02AF      NEX           06ED
+NG1           0295      NO            07C8      NOCAP         0668
+NOCHEK        085E      NOCOUNT       0690      NOMAX         06B8
+NOOPEN        08C3      NOPOSN        0956      NOQ           0648
+NV1           02CA      OLDKY         00F3      OMOVE         00DC
+ON4           066F      OP1           0C31      OPEND         08BF
+OPNING        12C6      OPPAT         0C1B      ORIGIN        0200
+OUTCH         1EA0      OVER          0640      OVL           077E
+P1            073F      P2            0749      P3            0754
+PAWN          073B      PCAP          00E6      PCC           00F1
+PCOL          0034      PCP           00F2      PIECE         00B0
+PIECE2        130D      PMAXC         00F0      PMOB          00EF
+PNAME         10A3      PNAMES        109C      POINTS        12B6
+POS           0913      POSN          0953      PROFST        1088
+PROIDX        1306      PROKEY        1084      PRTXT         1016
+PT1           1020      PT2           1035      PT3           1042
+PT4           1048      PTYPE         108C      PUSH          086C
+PUTS          100A      PUTS1         1015      PWAT          1080
+QUEEN         070F      RESET         07FA      RETJ          069E
+RETL          07F1      RETP          087C      RETP1         08A2
+RETV          0868      REVERSE       078D      RI1           0C94
+ROOK          0716      ROWKEY        000F      ROWLAS        0009
+ROWMOV        000C      ROWST         0010      ROWYOU        0006
+RTOI          0C7B      RUM           080A      SAFE          0B24
+SASCII        118C      SAVX          1310      SB1           0D33
+SB2           0D41      SB3           0D43      SB4           0D60
+SB5           0D62      SB6           0D76      SCLS          1175
+SCRINI        0CCB      SCUROF        1190      SCURON        1197
+SEARCH        06CD      SETW          1285      SF1           0B48
+SF2           0B61      SF3           0B66      SF4           0B87
+SF5           0B8C      SGRAPH        1188      SHADOW        1355
+SHOWB         0D2E      SHOWMV        0ECF      SHOWP         0E7C
+SHOWST        0EAC      SI1           0CD5      SI2           0CE9
+SI3           0D00      SI4           0D02      SI5           0D12
+SI6           0D25      SM1           0EDD      SM2           0EE5
+SM2A          0EF1      SM3           0F12      SM4           0F14
+SNAP          1335      SNGMV         0769      SNORM         1183
+SP1           00B3      SP2           00B2      SPACE         1005
+SPIN          1313      SPINCH        10D7      SPX           07C9
+SQ            130C      SQOUT         0F1B      SQTAB         0100
+SQUARE        00B1      SREV          117E      ST1           0EBE
+ST2           0EC6      ST3           0EC8      START         0200
+STATE         00B5      STATUS        12E5      STCHK         10DC
+STILL         1134      STLOS         10E2      STNOP         115E
+STPAT         1110      STPRO         1146      STRATGY       08F3
+STRES         1122      STRS          1175      STRV          084C
+STTAB         10DB      STWIN         10FD      SV1           12FD
+SV2           12FE      SV3           12FF      SW1           02F1
+SW2           0302      SW3           0312      SWAP          02E6
+TAKE          083A      TEXTS         119E      THINKQ        0453
+TMP           1309      TMP2          130A      TQ1           045D
+TREE          069F      TYPED         1314      TYPSQ         0C66
+UM0           0F51      UM1           0F5B      UM2           0F68
+UM3           0F7E      UM4           0F81      UMOVE         080D
+UPMOVE        0F31      UPTREE        06C3      VALPOS        0F82
+VALX          003C      VKEY          0F9C      VM1           023B
+VM2           0251      VM3           025B      VM5           0267
+VM6           026F      VM7           0276      VM8           027D
+VMKEY         0241      VMODE         12E3      VPTR          00DA
+VTMAIN        022B      WCAP0         00DD      WCAP1         00E1
+WCAP2         00DF      WCC           00ED      WHATMV        05A0
+WM1           05AA      WM3           05CC      WM4           05D1
+WM5           05E1      WM6           05E6      WM7           05FD
+WM8           061B      WM9           062F      WMAXC         00EC
+WMAXP         00EE      WMOB          00EB      XMAXC         00E8
+XRT           066E
