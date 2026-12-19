@@ -1,0 +1,183 @@
+0001   0000             ;
+0002   0000             ; 
+0003   0000             ; An Upgrade for KIM MICROCHESS 1.0
+0004   0000             ; Garold R. Stone
+0005   0000             ; COMPUTE II ISSUE 1 / APRIL/MAY 1980 / PAGE 19
+0006   0000             ; 
+0007   0000             ; adapted by Hans Otten, 2021
+0008   0000             ;
+0009   0000             ;
+0010   0000             ; page zero variables            
+0011   0000             
+0012   0000             ;
+0013   0000             BOARD   =	$50     ; LOCATION OF PIECES
+0014   0000             BK      =	$60     ; OPPONENT'S PIECES
+0015   0000             PIECE   =	$B0     ; CURRENT PIECE OUNDER ANALASIS
+0016   0000             SQUARE  =	$B1     ; TO SQUARE OR PIECE
+0017   0000             SP2     =	$B2     ; STACKPOINTER FOR STACK 2
+0018   0000             SP1     =	$B3     ; STACKPOINTER FOR STACK 1
+0019   0000             INCHEK  =	$B4     ; MOVE INTO CHECK FLAG
+0020   0000             STATE   =	$B5     ; STATE OF ANALASIS
+0021   0000             MOVEN   =	$B6     ; MOVE TABLE POINTER
+0022   0000             REV	=       $B7     ; OPENING TABLE POINTER
+0023   0000             OMOVE   =	$DC     ; OPENING MOVE TABLE 
+0024   0000             WCAP0   =	$DD     ; COMPUTER CAPTURE 0
+0025   0000             COUNT   =	$DE     ; START OF COUNT TABLE
+0026   0000             BCAP2   =	$DE     ; OPPONENT CAPTURE 2
+0027   0000             WCAP2   =	$DF     ; COMPUTER CAPTURE 2
+0028   0000             BCAP1   =	$E0     ; OPPONENT CAPTURE 1
+0029   0000             WCAP1   =	$E1     ; COMPUTER CAPTURE 1
+0030   0000             BCAP0   =	$E2     ; OPPONENT CAPTURE 0
+0031   0000             MOB     =	$E3     ; MOBILITY
+0032   0000             MAXC    =	$E4     ; MAXIMUM CAPTURE
+0033   0000             CC      =	$E5     ; CAPTURE COUNT
+0034   0000             PCAP    =	$E6     ; OPPONENT MAXP
+0035   0000             BMOB    =	$E3     ; OPPONENT MOBILITY 
+0036   0000             BMAXC   =	$E4     ; OPPONENT MAXIMUM CAPTURE
+0037   0000             BCC    =	$E5 	; OPPONENT CAPTURE COUNT
+0038   0000             BMAXP   =	$E6     ; OPPONENT MAXP
+0039   0000             XMAXC   =	$E8     ; COMPUTER MAXIMUM CAPTURE 
+0040   0000             WMOB    =	$EB     ; COMPUTER MOBILITY
+0041   0000             WMAXC   =	$EC     ; COMPUTER MAXIMUM CAPTURE
+0042   0000             WCC     =	$ED     ; COMPUTER CAPTURE COUNT
+0043   0000             WMAXP   =	$EE     ; COMPUTER MAXP
+0044   0000             PMOB    =	$EF     ; PREVIOUS COMPUTER MOB 
+0045   0000             PMAXC   =	$F0     ; PREVIOUS COMPUTER MAXC
+0046   0000             PCC     =	$F1     ; PREVIOUS COMPUTER CC 
+0047   0000             PCP     =	$F2     ; PREVIOUS COMPUTER MAXP
+0048   0000             OLDKY   =	$F3     ; KEY INPUT TEMPORARY
+0049   0000             BESTP   =	$FB     ; PIECE OF BEST MOVE FOUND 
+0050   0000             BESTV   =	$FA     ; VALUE OF BEST MOVE FOUND
+0051   0000             BESTM   =	$F9     ; TO SQUARE OF BEXT MOVE 
+0052   0000             DIS1    =	$FB     ; DISPLAY POINT 1
+0053   0000             DIS2    =	$FA     ; DISPLAY POINT 2 
+0054   0000             DIS3    =	$F9     ; DISPLAY POINT 3
+0055   0000             ;
+0056   0000             ; new variables used
+0057   0000             ;
+0058   0000             FACTOR	=       $C3     ; Threshold factor for opening moves
+0059   0000             BKMOB   =       $EF	; Number of legal moves for Opponent King
+0060   0000             BIAS	=       $F0     ; Receives threshold factor for legal list mov
+0061   0000             DEVP    =       $DC     ; Base for opening move array
+0062   0000             FROM    =       $DC
+0063   0000             TO      =       $DC
+0064   0000             ;
+0065   0000             ; Microchess routines
+0066   0000             ;
+0067   0000             GNMX    = $0202
+0068   0000             JANUS   = $0100
+0069   0000             CHESS   = $0000
+0070   0000             CKMATE  = $0377
+0071   0000             CMOVE1  = $02d1
+0072   0000             MOVE    = $034b
+0073   0000             ;
+0074   03A2                        .org $3A2  
+0075   03A2 A2 04       GO         LDX #$04     ; RESET BEST EVALUATION
+0076   03A4 86 FA                  STX BESTV    ; SO FAR
+0077   03A6 86 B5                  STX STATE    ; STATE = 4; TRAIL MOVES
+0078   03A8 A2 12                  LDX #$12     ; ZERO COUNTERS & BIAS
+0079   03AA 20 02 02               JSR GNMX     ; GENERATE TRAIL MOVES
+0080   03AD A4 DC                  LDY OMOVE    ; OPENING LIST DONE?
+0081   03AF 10 32                  BPL NODEVP   ; - YES, MID-GAME
+0082   03B1 A0 E6                  LDY #$E6     ; - NO, NEXT DEVP
+0083   03B3 C8          NEXT       INY 
+0084   03B4 C8                     INY          ; INDEX OF DEVP
+0085   03B5 84 DC                  STY OMOVE    ; OPENING LIST EMPTY?
+0086   03B7 10 2A                  BPL NODEVP   ; - YES, MID-GAME
+0087   03B9 B6 DC                  LDX DEVP,Y   ; -NO, NEXT DEVP
+0088   03BB 86 B0                  STX PIECE 
+0089   03BD B5 50                  LDA BOARD,X  ; DEVP LOCATION
+0090   03BF C8                     INY          ; INDEX OF FROM
+0091   03C0 48                     PHA          ; (SAVE DEVP LOCATION)
+0092   03C1 98                     TYA          ; TRANSFER INDEX OF
+0093   03C2 AA                     TAX          ; FROM INTO X
+0094   03C3 68                     PLA          ; DEVP LOCATION IN ACCUM
+0095   03C4 D5 DC                  CMP FROM,X   ; DEVP AT ORIGIN?
+0096   03C6 D0 EB                  BNE NEXT     ; - NO, GET NEW DEVP
+0097   03C8 E8                     INX          ; INDEX OF TO
+0098   03C9 B5 DC                  LDA  TO,X    ; CHECK LEGALLITY OF DEVP
+0099   03CB 20 D1 02               JSR CMOVE1   ; FROM .FROM TO .TO
+0100   03CE 30 13                  BMI NODEVP   ; NEQ = ILLEGAL MOVE
+0101   03D0 A6 B0                  LDX PIECE    ; - LEGAL MOVE
+0102   03D2 E0 08                  CPX #$08     ; IS PIECE A PAWN
+0103   03D4 30 02                  BMI LEGAL    ; NEG = NOT PAWN
+0104   03D6 70 0B                  BVS NODEVP   ; SET = ILLEGAL PAWN CAPTURE
+0105   03D8 A6 C3       LEGAL      LDX  FACTOR  ; LEGAL OPENING MOVE!!
+0106   03DA 86 F0                  STX  BIAS    ; SET BIAS TO FACTOR
+0107   03DC A2 04                  LDX #$04     ; EVALUATE OPENING MOVE
+0108   03DE 86 B5                  STX  STATE   ; AND PUT IT IN BESTV
+0109   03E0 20 00 01               JSR JANUS    ; IF ITS THE BEST MOVE
+0110   03E3 A6 FA       NODEVP     LDX  BESTV   ; SO FAR
+0111   03E5 E0 0F                  CPX #$0F     ; RESIGN OR STALEMATE IF
+0112   03E7 4C C2 17               JMP CONT     ; BESTV TOO LOW
+0113   03EA             ; 
+0114   17C2                        .org $17C2 
+0115   17C2 90 12       CONT       BCC MATE     ; (ORIGINAL MICROCHESS
+0116   17C4 A6 FB       MV2        LDX BESTP    ; CODING)
+0117   17C6 B5 50                  LDA BOARD,X  ; MOVE AND DISPLAY THE
+0118   17C8 85 FA                  STA BESTV    ; BEST MOVE
+0119   17CA 86 B0                  STX PIECE 
+0120   17CC A5 F9                  LDA BESTM 
+0121   17CE 85 B1                  STA SQUARE 
+0122   17D0 20 4B 03               JSR MOVE 
+0123   17D3 4C 00 00               JMP CHESS    ; END COMPUTER'S TURN
+0124   17D6 A9 FF       MATE       LDA #$FF     ; RESIGN OR
+0125   17D8 60                     RTS 
+0126   17D9             ; 
+0127   1780                        .org $1780 
+0128   1780 A9 80       STRATEGY   LDA #$80     ; EVALUATION = 80 + OR - SCORE
+0129   1782 18                     CLC 
+0130   1783 65 EB                  ADC WMOB     ; COMPUTER'S MOBILITY
+0131   1785 4A                     LSR A 
+0132   1786 18                     CLC 
+0133   1787 69 40                  ADC #$40     ; RESET EVAL TO 80 +OR- SCORE
+0134   1789 65 ED                  ADC WCC      ; COMPUTER'S ATTACK STRENGTH
+0135   178B 38                     SEC 
+0136   178C E5 E5                  SBC  BCC     ; OPPONENT'S ATTACK STRENGTH
+0137   178E 4A                     LSR A 
+0138   178F 4A                     LSR A        ; MOBILITY X 1/16
+0139   1790 4A                     LSR A        ; ATTACK STRENGTH X 1/8
+0140   1791 18                     CLC 
+0141   1792 69 70                  ADC #$70     ; RESET EVAL TO 80 +OR- SCORE
+0142   1794 65 F0                  ADC  BIAS    ; ZERO UNLESS DEVP MOVE
+0143   1796 A4 DC                  LDY  OMOVE   ; NEGATIVE IF STILL DEVP
+0144   1798 30 17                  BMI CAPTEST  ; MID-GAME IF POSITIVE
+0145   179A 38                     SEC          ; DEDUCT MOBILITY OF THE
+0146   179B E5 EF                  SBC  BKMOB   ; OPPONENT'S KING
+0147   179D A6 B0                  LDX  PIECE   ; BONUS FOR MOVE INTO
+0148   179F CA                     DEX          ; OPPONENT'S KING ZONE
+0149   17A0 E0 07                  CPX #$07     ; NOT FOR COMPUTER'S KING
+0150   17A2 B0 0D                  BCS CAPTEST  ; OR PAWNS
+0151   17A4 48                     PHA          ; (SAVE EVALUATION)
+0152   17A5 A5 60                  LDA  BK      ; LOCATION OF OPPONENT'S KING
+0153   17A7 38                     SEC 
+0154   17A8 E9 38                  SBC #$38     ; CALCULATE KING ZONE
+0155   17AA C5 B1                  CMP  SQUARE  ; MOVE INTO ZONE?
+0156   17AC 68                     PLA          ; (RESTORE EVALUATION)
+0157   17AD B0 02                  BCS CAPTEST  ; CARRY CLEAR IS IN ZONE
+0158   17AF 69 02                  ADC #$02     ; ADD BONUS, NEAR KING
+0159   17B1 A6 DD       CAPTEST    LDX WCAP0    ; IF COMPUTER'S CAPTURE
+0160   17B3 E4 E4                  CPX BMAXC    ; IS NOT GREATER THAN
+0161   17B5 90 03                  BCC QUIT     ; OR EQUAL OPP, QUIT
+0162   17B7 18          MOVEOK     CLC          ; PASSES CAPTURE TEST
+0163   17B8 69 20                  ADC #$20     ; POINTS FOR GOOD MOVE
+0164   17BA 65 DD       QUIT       ADC  WCAP0   ; POINTS FOR CAPTURE
+0165   17BC 38                     SEC          ; POINTS FOR OPPONENT'S
+0166   17BD E5 E4                  SBC  BMAXC   ; MAX CAPTURE IN REPLY
+0167   17BF 4C 77 03               JMP CKMATE   ; TEST FOR CHECKMATE
+0168   17C2             ; 
+0169   17D9                        .org $17D9 
+0170   17D9 D0 06       BKMOVE     BNE OUTBK    ; RTS IF STATE NOT ZERO
+0171   17DB C9 00                  CMP #$00     ; RTS IF NOT OPP KING'S
+0172   17DD D0 02                  BNE OUTBK    ; MOVE
+0173   17DF E6 EF                  INC BKMOB    ; COUNT LEGAL OPP KING
+0174   17E1 60          OUTBK      RTS          ; MOVES
+0175   17E2             ; 
+0176   0112                        .org $0112 
+0177   0112 E0 00                  CPX #$00     ; COUNT LEGAL REPLY MOVES
+0178   0114 20 D9 17               JSR BKMOVE   ; FOR OPPONENT'S KING
+0179   0117 EA                     NOP 
+0180   0118             ; 
+0181   0200                        .org $200 
+0182   0200 A2 11                  LDX #$11     ; CLEAR COUNTERS, NOT BIAS
+0183   0202                        .END tasm: Number of errors = 0

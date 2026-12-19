@@ -1,0 +1,800 @@
+0001   0000             ;***********************************************************************
+0002   0000             ;
+0003   0000             ;  KIM-1 MicroChess (C) 1976-2005 Peter Jennings, www.benlo.com 
+0004   0000             ;
+0005   0000             ; Reconstructed original source by Hans Otten, 2021 from various sources,
+0006   0000             ; disassembly of the dumps of binaries from cassette of original tape 
+0007   0000             ; and the source and hex dumps in the manual are leading.
+0008   0000             ; Binary compatible (excluding areas like stack and unused page zero) with tape dump
+0009   0000             ; changes compared to listing
+0010   0000             ; - OPNING  
+0011   0000             ; - MOVEX 
+0012   0000             ;
+0013   0000             ; page zero variables            
+0014   0000             
+0015   0000             ;
+0016   0000             BOARD   =	$50     ; LOCATION OF PIECES
+0017   0000             BK      =	$60     ; OPPONENT'S PIECES
+0018   0000             PIECE   =	$B0     ; CURRENT PIECE OUNDER ANALASIS
+0019   0000             SQUARE  =	$B1     ; TO SQUARE OR PIECE
+0020   0000             SP2     =	$B2     ; STACKPOINTER FOR STACK 2
+0021   0000             SP1     =	$B3     ; STACKPOINTER FOR STACK 1
+0022   0000             INCHEK  =	$B4     ; MOVE INTO CHECK FLAG
+0023   0000             STATE   =	$B5     ; STATE OF ANALASIS
+0024   0000             MOVEN   =	$B6     ; MOVE TABLE POINTER
+0025   0000             REV	=       $B7     ; OPENING TABLE POINTER
+0026   0000             OMOVE   =	$DC     ; OPENING MOVE TABLE 
+0027   0000             WCAP0   =	$DD     ; COMPUTER CAPTURE 0
+0028   0000             COUNT   =	$DE     ; START OF COUNT TABLE
+0029   0000             BCAP2   =	$DE     ; OPPONENT CAPTURE 2
+0030   0000             WCAP2   =	$DF     ; COMPUTER CAPTURE 2
+0031   0000             BCAP1   =	$E0     ; OPPONENT CAPTURE 1
+0032   0000             WCAP1   =	$E1     ; COMPUTER CAPTURE 1
+0033   0000             BCAP0   =	$E2     ; OPPONENT CAPTURE 0
+0034   0000             MOB     =	$E3     ; MOBILITY
+0035   0000             MAXC    =	$E4     ; MAXIMUM CAPTURE
+0036   0000             CC      =	$E5     ; CAPTURE COUNT
+0037   0000             PCAP    =	$E6     ; OPPONENT MAXP
+0038   0000             BMOB    =	$E3     ; OPPONENT MOBILITY 
+0039   0000             BMAXC   =	$E4     ; OPPONENT MAXIMUM CAPTURE
+0040   0000             BCC    =	$E5 	; OPPONENT CAPTURE COUNT
+0041   0000             BMAXP   =	$E6     ; OPPONENT MAXP
+0042   0000             XMAXC   =	$E8     ; COMPUTER MAXIMUM CAPTURE 
+0043   0000             WMOB    =	$EB     ; COMPUTER MOBILITY
+0044   0000             WMAXC   =	$EC     ; COMPUTER MAXIMUM CAPTURE
+0045   0000             WCC     =	$ED     ; COMPUTER CAPTURE COUNT
+0046   0000             WMAXP   =	$EE     ; COMPUTER MAXP
+0047   0000             PMOB    =	$EF     ; PREVIOUS COMPUTER MOB 
+0048   0000             PMAXC   =	$F0     ; PREVIOUS COMPUTER MAXC
+0049   0000             PCC     =	$F1     ; PREVIOUS COMPUTER CC 
+0050   0000             PCP     =	$F2     ; PREVIOUS COMPUTER MAXP
+0051   0000             OLDKY   =	$F3     ; KEY INPUT TEMPORARY
+0052   0000             BESTP   =	$FB     ; PIECE OF BEST MOVE FOUND 
+0053   0000             BESTV   =	$FA     ; VALUE OF BEST MOVE FOUND
+0054   0000             BESTM   =	$F9     ; TO SQUARE OF BEXT MOVE 
+0055   0000             DIS1    =	$FB     ; DISPLAY POINT 1
+0056   0000             DIS2    =	$FA     ; DISPLAY POINT 2 
+0057   0000             DIS3    =	$F9     ; DISPLAY POINT 3
+0058   0000             ;
+0059   0000             ;
+0060   0000             ; KIM ROM routines
+0061   0000             ;
+0062   0000             POUT    = $1F1F         ; unnamed routine in KIM-1, displays F9, FA, FB) 
+0063   0000             GETKEY  = $1F6A         ; GET KEY FROM KEYPAD A=KEYVALUE
+0064   0000             ;
+0065   0000             ;
+0066   0070                     .org $0070
+0067   0070                     
+0068   0070 03 04 00 07 SETW	.byte 	$03, $04, $00, $07, $02, $05, $01, $06
+0068   0074 02 05 01 06
+0069   0078 10 17 11 16         .byte 	$10, $17, $11, $16, $12, $15, $14, $13
+0069   007C 12 15 14 13
+0070   0080 73 74 70 77         .byte 	$73, $74, $70, $77, $72, $75, $71, $76
+0070   0084 72 75 71 76
+0071   0088 60 67 61 66 	.byte	$60, $67, $61, $66, $62, $65, $64
+0071   008C 62 65 64
+0072   008F                     
+0073   008F 63 F0 FF 01 MOVEX  	.byte 	$63, $F0, $FF, $01, $10, $11, $0F, $EF, $F1
+0073   0093 10 11 0F EF
+0073   0097 F1
+0074   0098 DF E1 EE F2 	.byte	$DF, $E1, $EE, $F2, $12, $0E, $1F, $21
+0074   009C 12 0E 1F 21
+0075   00A0             
+0076   00A0 0B 0A 06 06 POINTS 	.byte 	$0B, $0A, $06, $06, $04, $04, $04, $04
+0076   00A4 04 04 04 04
+0077   00A8 02 02 02 02 	.byte 	$02, $02, $02, $02, $02, $02, $02, $02
+0077   00AC 02 02 02 02
+0078   00B0             ;
+0079   00B0                     .block $10
+0080   00C0 99 25 0B 25         .byte 	$99, $25, $0B, $25, $01, $00, $33, $25
+0080   00C4 01 00 33 25
+0081   00C8 07 36 34 0D 	.byte	$07, $36, $34, $0D, $34, $34, $0E, $52
+0081   00CC 34 34 0E 52
+0082   00D0 25 0D 45 35         .byte 	$25, $0D, $45, $35, $04, $55, $22, $06
+0082   00D4 04 55 22 06
+0083   00D8 43 33 0F CC 	.byte	$43, $33, $0F, $CC
+0084   00DC             OPNING 
+0085   00DC             ; The data below enables the computer to play the opening specified
+0086   00DC             ; from memory. The data is in a block from 00C0 to 00DB. W specifies
+0087   00DC             ; that the computer will play white, B specifies  that the computer
+0088   00DC             ; is black.
+0089   00DC             
+0090   00DC             ; Choose and uncomment one of the 10 openings below. The default is Giuoco Piano (W).
+0091   00DC             
+0092   00DC             ; French Defence (W)
+0093   00DC             ;       .BYTE   $99, $22, $06, $45, $32, $0C, $72, $14, $01, $63, $63, $05, $64, $43, $0F, $63
+0094   00DC             ;       .BYTE   $41, $05, $52, $25, $07, $44, $43, $0E, $53, $33, $0F, $CC
+0095   00DC             
+0096   00DC             ; French Defence (B)
+0097   00DC             ;       .BYTE   $99, $22, $07, $55, $32, $0D, $45, $06, $00, $63, $14, $01, $14, $13, $06, $34
+0098   00DC             ;       .BYTE   $14, $04, $36, $25, $06, $52, $33, $0E, $43, $24, $0F, $44
+0099   00DC             
+0100   00DC             ; Giuoco Piano (W)
+0101   00DC             ;        .BYTE   $99, $25, $0B, $25, $01, $00, $33, $25, $07, $36, $34, $0D, $34, $34, $0E, $52
+0102   00DC             ;        .BYTE   $25, $0D, $45, $35, $04, $55, $22, $06, $43, $33, $0F, $CC
+0103   00DC             ;
+0104   00DC             ; Giuoco Piano (B)
+0105   00DC             ;       .BYTE   $99, $52, $04, $52, $52, $06, $75, $44, $06, $52, $41, $03, $43, $43, $0F, $43
+0106   00DC             ;       .BYTE   $25, $06, $52, $32, $04, $42, $22, $07, $55, $34, $0F, $44
+0107   00DC             ;
+0108   00DC             ; Ruy Lopez (W)
+0109   00DC             ;       .BYTE   $99, $25, $07, $66, $43, $0E, $55, $55, $04, $54, $13, $01, $63, $34, $0E, $33
+0110   00DC             ;       .BYTE   $01, $00, $52, $46, $04, $55, $22, $06, $43, $33, $0F, $CC
+0111   00DC             ;
+0112   00DC             ; Ruy Lopez (B)
+0113   00DC             ;       .BYTE   $99, $06, $00, $52, $11, $06, $34, $22, $0B, $22, $23, $06, $64, $14, $04, $43
+0114   00DC             ;       .BYTE   $44, $06, $75, $25, $06, $31, $22, $07, $55, $34, $0F, $44
+0115   00DC             ;
+0116   00DC             ; Queen's Indian (W)
+0117   00DC             ;       .BYTE   $99, $25, $01, $25, $15, $01, $33, $25, $07, $72, $01, $00, $63, $11, $04, $66
+0118   00DC             ;       .BYTE   $21, $0A, $56, $22, $06, $53, $35, $0D, $52, $34, $0E, $CC
+0119   00DC             ;
+0120   00DC             ; Queen's Indian (B)
+0121   00DC             ;       .BYTE   $99, $35, $0c, $52, $52, $06, $62, $44, $06, $52, $06, $00, $75, $14, $04, $66
+0122   00DC             ;       .BYTE   $11, $05, $56, $21, $0B, $55, $24, $0F, $42, $25, $06, $43
+0123   00DC             ;
+0124   00DC             ; Four Knights (W)
+0125   00DC             ;       .BYTE   $99, $03, $02, $63, $25, $0B, $25, $41, $05, $54, $24, $0E, $72, $01, $00, $36
+0126   00DC             ;       .BYTE   $46, $04, $52, $25, $07, $55, $22, $06, $43, $33, $0F, $CC
+0127   00DC             ;
+0128   00DC             ; Four Knights (B)
+0129   00DC             ;       .BYTE   $99, $03, $07, $74, $14, $01, $52, $52, $04, $36, $23, $0E, $53, $06, $00, $75
+0130   00DC             ;       .BYTE   $41, $04, $31, $25, $06, $52, $22, $07, $55, $34, $0F, $44
+0131   00DC             ;
+0132   00DC             ;
+0133   00DC             ;
+0134   00DC             ;       EXECUTION BEGINS AT ADDRESS 0000
+0135   00DC             ;
+0136   0000                     .org $0000
+0137   0000             ;        
+0138   0000 D8          CHESS	CLD			; INITIALIZE
+0139   0001 A2 FF       		LDX	#$FF		; TWO STACKS
+0140   0003 9A          		TXS	
+0141   0004 A2 C8       		LDX	#$C8
+0142   0006 86 B2       		STX	SP2
+0143   0008             ;		
+0144   0008             ;       ROUTINES TO LIGHT LED
+0145   0008             ;       DISPLAY AND GET KEY
+0146   0008             ;       FROM KEYBOARD
+0147   0008             ;		
+0148   0008 20 1F 1F    OUT		JSR	POUT		; DISPLAY AND
+0149   000B 20 6A 1F    		JSR	GETKEY		; GET INPUT   
+0150   000E C5 F3       		CMP	OLDKY		; KEY IN ACC  
+0151   0010 F0 F6       		BEQ	OUT		; (DEBOUNCE)
+0152   0012 85 F3       		STA	OLDKY
+0153   0014             		
+0154   0014 C9 0C       		CMP	#$0C		; [C]
+0155   0016 D0 0F       		BNE	NOSET		; SET UP
+0156   0018 A2 1F       		LDX	#$1F		; BOARD
+0157   001A B5 70       WHSET	LDA	SETW,X		; FROM
+0158   001C 95 50       		STA	BOARD,X		; SETW
+0159   001E CA          		DEX	
+0160   001F 10 F9       		BPL	WHSET
+0161   0021 86 DC       		STX	OMOVE		; 
+0162   0023 A9 CC       		LDA	#$CC		; 
+0163   0025 D0 12       		BNE	CLDSP
+0164   0027             ;		
+0165   0027 C9 0E       NOSET	CMP	#$0E		; [E]
+0166   0029 D0 07       		BNE	NOREV		; REVERSE
+0167   002B 20 B2 02    		JSR	REVERSE        	; BOARD IS
+0168   002E A9 EE       		LDA	#$EE            ; IS
+0169   0030 D0 07       		BNE	CLDSP
+0170   0032             ;		
+0171   0032 C9 14       NOREV	CMP	#$14		; [P]
+0172   0034 D0 0B       		BNE	NOGO           	; PLAY CHESS
+0173   0036 20 A2 03    		JSR	GO
+0174   0039             ;                
+0175   0039 85 FB       CLDSP	STA	DIS1          	; DISPLAY
+0176   003B 85 FA       		STA	DIS2         	; ACROSS
+0177   003D 85 F9       		STA	DIS3          	; DISPLAY
+0178   003F D0 BF       		BNE	CHESS
+0179   0041             ;		
+0180   0041 C9 0F       NOGO	CMP	#$0F            ; [F]
+0181   0043 D0 06       		BNE	NOMV          	; MOVE MAN
+0182   0045 20 4B 03    		JSR	MOVE          	; AS ENTERED
+0183   0048 4C 9D 01    		JMP	DISP
+0184   004B             ;
+0185   004B 4C 96 01    NOMV	JMP	INPUT		
+0186   004E             ;		
+0187   004E             ;       THE ROUTINE JANUS DIRECTS THE
+0188   004E             ;       ANALYSIS BY DETERMINING WHAT
+0189   004E             ;       SHOULD OCCUR AFTER EACH MOVE
+0190   004E             ;       GENERATED BY GNM
+0191   004E             ;		
+0192   004E             ;	
+0193   0100                             .ORG $0100
+0194   0100             ;                
+0195   0100 A6 B5       JANUS		LDX	STATE
+0196   0102 30 5C       		BMI	NOCOUNT
+0197   0104             ;		
+0198   0104             ;       THIS ROUTINE COUNTS OCCURRENCES
+0199   0104             ;       IT DEPENDS UPON STATE TO INDEX
+0200   0104             ;       THE CORRECT COUNTERS
+0201   0104             ;		
+0202   0104 A5 B0       COUNTS		LDA	PIECE
+0203   0106 F0 08       		BEQ	OVER           	; IF STATE=8
+0204   0108 E0 08       		CPX 	#$08           	; DO NOT COUNT
+0205   010A D0 04       		BNE	OVER          	; BLK MAX CAP
+0206   010C C5 E6       		CMP	BMAXP        	; MOVES FOR
+0207   010E F0 2E       		BEQ	XRT           	; WHITE
+0208   0110             ; 		
+0209   0110 F6 E3       OVER		INC	MOB,X          	; MOBILITY
+0210   0112 C9 01       		CMP 	#$01           	;  + QUEEN
+0211   0114 D0 02       		BNE	NOQ           	; FOR TWO
+0212   0116 F6 E3       		INC	MOB,X
+0213   0118             ;		
+0214   0118 50 1E       NOQ		BVC	NOCAP
+0215   011A A0 0F       		LDY	#$0F           	; CALCULATE
+0216   011C A5 B1       		LDA	SQUARE       	; POINTS
+0217   011E D9 60 00    ELOOP		CMP	BK,Y           	; CAPTURED
+0218   0121 F0 03       		BEQ	FOUN          	; BY THIS
+0219   0123 88          		DEY			; MOVE
+0220   0124 10 F8       		BPL	ELOOP
+0221   0126 B9 A0 00    FOUN		LDA	POINTS,Y
+0222   0129 D5 E4       		CMP	MAXC,X
+0223   012B 90 04       		BCC	LESS          	; SAVE IF
+0224   012D 94 E6       		STY	PCAP,X         	; BEST THIS
+0225   012F 95 E4       		STA	MAXC,X         	; STATE
+0226   0131             ;		
+0227   0131 18          LESS		CLC	
+0228   0132 08          		PHP			; ADD TO
+0229   0133 75 E5       		ADC	CC,X           	; CAPTURE
+0230   0135 95 E5       		STA	CC,X           	; COUNTS
+0231   0137 28          		PLP	
+0232   0138             ;		
+0233   0138 E0 04       NOCAP		CPX	#$04
+0234   013A F0 03       		BEQ	ON4
+0235   013C 30 31       		BMI	TREE          	;(=00 ONLY)
+0236   013E 60          XRT		RTS	
+0237   013F             ;		
+0238   013F             ;      GENERATE FURTHER MOVES FOR COUNT
+0239   013F             ;      AND ANALYSIS	
+0240   013F             ;		
+0241   013F A5 E8       ON4		LDA	XMAXC        	; SAVE ACTUAL 
+0242   0141 85 DD       		STA	WCAP0         	; CAPTURE
+0243   0143 A9 00       		LDA	#$00           	; STATE=0
+0244   0145 85 B5       		STA	STATE
+0245   0147 20 4B 03    		JSR	MOVE          	; GENERATE
+0246   014A 20 B2 02    		JSR	REVERSE       	; IMMEDIATE
+0247   014D 20 00 02    		JSR	GNMZ         	; REPLY MOVES  
+0248   0150 20 B2 02    		JSR	REVERSE
+0249   0153             ;		
+0250   0153 A9 08       		LDA	#$08       	; STATE=8
+0251   0155 85 B5       		STA	STATE        	; GENERATE
+0252   0157 20 09 02    		JSR	GNM          	; CONTINUATION
+0253   015A 20 31 03    		JSR	UMOVE         	; MOVES
+0254   015D             ;		
+0255   015D 4C 80 17    		JMP	STRATGY       	; FINAL EVALUATION
+0256   0160 E0 F9       NOCOUNT	CPX	#$F9
+0257   0162 D0 0B       		BNE	TREE
+0258   0164             ;		
+0259   0164             ;      DETERMINE IF THE KING CAN BE
+0260   0164             ;      TAKEN, USED BY CHKCHK
+0261   0164             ;		
+0262   0164 A5 60       		LDA	BK           	; IS KING
+0263   0166 C5 B1       		CMP	SQUARE       	; IN CHECK?
+0264   0168 D0 04       		BNE	RETJ          	; SET INCHEK=0
+0265   016A A9 00       		LDA	#$00           	; IF IT IS
+0266   016C 85 B4       		STA	INCHEK
+0267   016E 60          RETJ		RTS	
+0268   016F             ;		
+0269   016F             ;      IF A PIECE HAS BEEN CAPTURED BY
+0270   016F             ;      A TRIAL MOVE, GENERATE REPLIES &
+0271   016F             ;      EVALUATE THE EXCHANGE GAIN/LOSS
+0272   016F             ;		
+0273   016F 50 FD       TREE		BVC	RETJ          	; NO CAP
+0274   0171 A0 07       		LDY	#$07           	; (PIECES)
+0275   0173 A5 B1       		LDA	SQUARE
+0276   0175 D9 60 00    LOOPX		CMP	BK,Y
+0277   0178 F0 05       		BEQ	FOUNX
+0278   017A 88          		DEY	
+0279   017B F0 F1       		BEQ	RETJ          	; (KING)
+0280   017D 10 F6       		BPL	LOOPX         	; SAVE
+0281   017F B9 A0 00    FOUNX		LDA	POINTS,Y       	; BEST CAP
+0282   0182 D5 E2       		CMP	BCAP0,X        	; AT THIS
+0283   0184 90 02       		BCC	NOMAX         	; LEVEL
+0284   0186 95 E2       		STA	BCAP0,X
+0285   0188 C6 B5       NOMAX		DEC	STATE
+0286   018A A9 FB       		LDA	#$FB           	; IF STATE=FB
+0287   018C C5 B5       		CMP	STATE        	; TIME TO TURN
+0288   018E F0 03       		BEQ	UPTREE        	; AROUND
+0289   0190 20 25 03    		JSR	GENRM         	; GENERATE FURTHER
+0290   0193 E6 B5       UPTREE		INC	STATE        	; CAPTURES
+0291   0195 60          		RTS	
+0292   0196             ;		
+0293   0196             ;      THE PLAYER'S MOVE IS INPUT
+0294   0196             ;		
+0295   0196 C9 08       INPUT		CMP	#$08           	; NOT A LEGAL
+0296   0198 B0 12       		BCS	ERROR      	; SQUARE #
+0297   019A 20 EA 03    		JSR	DISMV
+0298   019D A2 1F       DISP		LDX	#$1F
+0299   019F B5 50       SEARCH		LDA	BOARD,X
+0300   01A1 C5 FA       		CMP	DIS2
+0301   01A3 F0 03       		BEQ	HERE          	; DISPLAY
+0302   01A5 CA          		DEX			; PIECE AT    
+0303   01A6 10 F7       		BPL	SEARCH        	; FROM
+0304   01A8 86 FB       HERE		STX	DIS1         	; SQUARE
+0305   01AA 86 B0       		STX	PIECE
+0306   01AC 4C 00 00    ERROR		JMP	CHESS
+0307   01AF             ;		
+0308   01AF             ;      GENERATE ALL MOVES FOR ONE
+0309   01AF             ;      SIDE, CALL JANUS AFTER EACH
+0310   01AF             ;      ONE FOR NEXT STEP
+0311   01AF             ;		
+0312   01AF             ;
+0313   0200                             .org $0200
+0314   0200             ;                
+0315   0200 A2 10       GNMZ		LDX	#$10            ; CLEAR
+0316   0202 A9 00       GNMX		LDA	#$00            ; COUNTERS
+0317   0204 95 DE       CLEAR		STA	COUNT,X
+0318   0206 CA          		DEX	
+0319   0207 10 FB       		BPL	CLEAR
+0320   0209             ;		
+0321   0209 A9 10       GNM		LDA	#$10            ; SET UP
+0322   020B 85 B0       		STA	PIECE        	; PIECE
+0323   020D C6 B0       NEWP		DEC	PIECE        	; NEW PIECE
+0324   020F 10 01       		BPL	NEX           	; ALL DONE?
+0325   0211 60          		RTS			;    -YES
+0326   0212             ;		
+0327   0212 20 1E 03    NEX		JSR	RESET        	; READY
+0328   0215 A4 B0       		LDY	PIECE        	; GET PIECE
+0329   0217 A2 08       		LDX	#$08
+0330   0219 86 B6       		STX	MOVEN        	; COMMON START
+0331   021B C0 08       		CPY	#$08            ; WHAT IS IT?
+0332   021D 10 41       		BPL	PAWN          	; PAWN
+0333   021F C0 06       		CPY	#$06
+0334   0221 10 2E       		BPL	KNIGHT        	; KNIGHT
+0335   0223 C0 04       		CPY	#$04
+0336   0225 10 1F       		BPL	BISHOP       	; BISHOP
+0337   0227 C0 01       		CPY	#$01
+0338   0229 F0 09       		BEQ	QUEEN         	; QUEEN
+0339   022B 10 0E       		BPL	ROOK          	; ROOK
+0340   022D             ;		
+0341   022D 20 8E 02    KING		JSR	SNGMV         	; MUST BE KING!
+0342   0230 D0 FB       		BNE	KING          	; MOVES
+0343   0232 F0 D9       		BEQ	NEWP          	; 8 TO 1
+0344   0234 20 9C 02    QUEEN		JSR	LINE
+0345   0237 D0 FB       		BNE	QUEEN         	; MOVES
+0346   0239 F0 D2       		BEQ	NEWP          	; 8 TO 1
+0347   023B             ;		
+0348   023B A2 04       ROOK		LDX	#$04
+0349   023D 86 B6       		STX	MOVEN        	; MOVES
+0350   023F 20 9C 02    AGNR		JSR	LINE          	; 4 TO 1
+0351   0242 D0 FB       		BNE	AGNR
+0352   0244 F0 C7       		BEQ	NEWP
+0353   0246             ;		
+0354   0246 20 9C 02    BISHOP		JSR	LINE
+0355   0249 A5 B6       		LDA	MOVEN        	; MOVES
+0356   024B C9 04       		CMP	#$04           	; 8 TO 5
+0357   024D D0 F7       		BNE	BISHOP
+0358   024F F0 BC       		BEQ	NEWP
+0359   0251             ;		
+0360   0251 A2 10       KNIGHT		LDX	#$10
+0361   0253 86 B6       		STX	MOVEN        	; MOVES
+0362   0255 20 8E 02    AGNN		JSR	SNGMV         	; 16 TO 9
+0363   0258 A5 B6       		LDA	MOVEN
+0364   025A C9 08       		CMP	#$08
+0365   025C D0 F7       		BNE	AGNN
+0366   025E F0 AD       		BEQ	NEWP
+0367   0260             ;		
+0368   0260 A2 06       PAWN		LDX	#$06
+0369   0262 86 B6       		STX	MOVEN
+0370   0264 20 CA 02    P1		JSR	CMOVE         	; RIGHT CAP?
+0371   0267 50 05       		BVC	P2
+0372   0269 30 03       		BMI	P2
+0373   026B 20 00 01    		JSR	JANUS         	; YES
+0374   026E 20 1E 03    P2		JSR	RESET
+0375   0271 C6 B6       		DEC	MOVEN        	; LEFT CAP?
+0376   0273 A5 B6       		LDA	MOVEN
+0377   0275 C9 05       		CMP	#$05
+0378   0277 F0 EB       		BEQ	P1
+0379   0279 20 CA 02    P3		JSR	CMOVE         	; AHEAD
+0380   027C 70 8F       		BVS	NEWP          	; ILLEGAL
+0381   027E 30 8D       		BMI	NEWP
+0382   0280 20 00 01    		JSR	JANUS
+0383   0283 A5 B1       		LDA	SQUARE       	; GETS TO
+0384   0285 29 F0       		AND	#$F0           	; 3RD RANK?
+0385   0287 C9 20       		CMP	#$20
+0386   0289 F0 EE       		BEQ	P3            	; DO DOUBLE
+0387   028B 4C 0D 02    		JMP	NEWP
+0388   028E             ;		
+0389   028E             ;      CALCULATE SINGLE STEP MOVES
+0390   028E             ;      FOR K,N	
+0391   028E             ;		
+0392   028E 20 CA 02    SNGMV		JSR	CMOVE        	; CALC MOVE
+0393   0291 30 03       		BMI	ILL1           	; -IF LEGAL
+0394   0293 20 00 01    		JSR	JANUS           ; -EVALUATE
+0395   0296 20 1E 03    ILL1		JSR	RESET
+0396   0299 C6 B6       		DEC	MOVEN
+0397   029B 60          		RTS	
+0398   029C             ;		
+0399   029C             ;     CALCULATE ALL MOVES DOWN A
+0400   029C             ;     STRAIGHT LINE FOR Q,B,R
+0401   029C             ;		
+0402   029C 20 CA 02    LINE		JSR	CMOVE         	; CALC MOVE
+0403   029F 90 02       		BCC	OVL            	; NO CHK
+0404   02A1 50 F9       		BVC	LINE		; NOCAP       
+0405   02A3 30 07       OVL		BMI	ILL             ; RETURN
+0406   02A5 08          		PHP	
+0407   02A6 20 00 01    		JSR	JANUS         	; EVALUATE POSN
+0408   02A9 28          		PLP	
+0409   02AA 50 F0       		BVC	LINE          	; NOT A CAP
+0410   02AC 20 1E 03    ILL		JSR	RESET         	; LINE STOPPED
+0411   02AF C6 B6       		DEC	MOVEN         	; NEXT DIR
+0412   02B1 60          		RTS	
+0413   02B2             ;		
+0414   02B2             ;      EXCHANGE SIDES FOR REPLY
+0415   02B2             ;      ANALYSIS	
+0416   02B2             ;		
+0417   02B2 A2 0F       REVERSE		LDX	#$0F
+0418   02B4 38          ETC		SEC	
+0419   02B5 B4 60       		LDY	BK,X           	; SUBTRACT
+0420   02B7 A9 77       		LDA 	#$77           	; POSITION
+0421   02B9 F5 50       		SBC  	BOARD,X        	; FROM 77
+0422   02BB 95 60       		STA  	BK,X
+0423   02BD 94 50       		STY  	BOARD,X         ; AND
+0424   02BF 38          		SEC	
+0425   02C0 A9 77       		LDA	#$77           	; EXCHANGE
+0426   02C2 F5 50       		SBC 	BOARD,X        	; PIECES
+0427   02C4 95 50       		STA  	BOARD,X
+0428   02C6 CA          		DEX	
+0429   02C7 10 EB       		BPL   	ETC
+0430   02C9 60          		RTS	
+0431   02CA             ;		
+0432   02CA             ;        CMOVE CALCULATES THE TO SQUARE
+0433   02CA             ;        USING SQUARE AND THE MOVE
+0434   02CA             ;       TABLE,  FLAGS SET AS FOLLOWS:
+0435   02CA             ;       N - ILLEGAL MOVE
+0436   02CA             ;       V - CAPTURE (LEGAL UNLESS IN CH)
+0437   02CA             ;       C - ILLEGAL BECAUSE OF CHECK
+0438   02CA             ;       [MY THANKS TO JIM BUTTERFIELD
+0439   02CA             ;        WHO WROTE THIS MORE EFFICIENT
+0440   02CA             ;        VERSION OF CMOVE]
+0441   02CA             ;		
+0442   02CA A5 B1       CMOVE		LDA	SQUARE       	; GET SQUARE
+0443   02CC A6 B6       		LDX	MOVEN       	; MOVE POINTER
+0444   02CE 18          		CLC	
+0445   02CF 75 8F       		ADC	MOVEX,X        	; MOVE LIST
+0446   02D1 85 B1       		STA	SQUARE       	; NEW POS'N
+0447   02D3 29 88       		AND	#$88
+0448   02D5 D0 42       		BNE	ILLEGAL       	; OFF BOARD
+0449   02D7 A5 B1       		LDA	SQUARE
+0450   02D9             ;			
+0451   02D9 A2 20       		LDX	#$20
+0452   02DB CA          LOOP		DEX			; IS TO
+0453   02DC 30 0E       		BMI	NO            	; SQUARE
+0454   02DE D5 50       		CMP  	BOARD,X        	; OCCUPIED?
+0455   02E0 D0 F9       		BNE   	LOOP
+0456   02E2             ;			
+0457   02E2 E0 10       		CPX	#$10            ; BY SELF?
+0458   02E4 30 33       		BMI   	ILLEGAL
+0459   02E6             ;			
+0460   02E6 A9 7F       		LDA	#$7F		; MUST BE CAP!
+0461   02E8 69 01       		ADC	#$01            ; SET V FLAG
+0462   02EA 70 01       		BVS   	SPX 	        ; (JMP)
+0463   02EC             ;			
+0464   02EC B8          NO		CLV			; NO CAPTURE
+0465   02ED             ;			
+0466   02ED A5 B5       SPX		LDA  	STATE         	; SHOULD WE
+0467   02EF 30 24       		BMI   	RETL           	; DO THE
+0468   02F1 C9 08       		CMP	#$08 	        ; CHECK CHECK?
+0469   02F3 10 20       		BPL  	RETL
+0470   02F5             ;			
+0471   02F5             ;        CHKCHK REVERSES SIDES
+0472   02F5             ;       AND LOOKS FOR A KING
+0473   02F5             ;       CAPTURE TO INDICATE
+0474   02F5             ;       ILLEGAL MOVE BECAUSE OF
+0475   02F5             ;       CHECK  SINCE THIS IS
+0476   02F5             ;       TIME CONSUMING, IT IS NOT
+0477   02F5             ;       ALWAYS DONE	
+0478   02F5             ;		
+0479   02F5 48          CHKCHK	        PHA			; STATE
+0480   02F6 08          		PHP	
+0481   02F7 A9 F9       		LDA	#$F9
+0482   02F9 85 B5       		STA	STATE         	; GENERATE
+0483   02FB 85 B4       		STA	INCHEK        	; ALL REPLY
+0484   02FD 20 4B 03    		JSR	MOVE          	; MOVES TO
+0485   0300 20 B2 02    		JSR	REVERSE       	; SEE IF KING
+0486   0303 20 09 02    		JSR	GNM           	; IS IN
+0487   0306 20 2E 03    		JSR	RUM           	; CHECK
+0488   0309 28          		PLP	
+0489   030A 68          		PLA	
+0490   030B 85 B5       		STA	STATE
+0491   030D A5 B4       		LDA	INCHEK
+0492   030F 30 04       		BMI	RETL           	; NO - SAFE
+0493   0311 38          		SEC			; YES - IN CHK
+0494   0312 A9 FF       		LDA	#$FF
+0495   0314 60          		RTS	
+0496   0315             ;		
+0497   0315 18          RETL		CLC			; LEGAL
+0498   0316 A9 00       		LDA	#$00            ; RETURN
+0499   0318 60          		RTS	
+0500   0319             ;		
+0501   0319 A9 FF       ILLEGAL	LDA	#$FF
+0502   031B 18          		CLC			; ILLEGAL
+0503   031C B8          		CLV			; RETURN
+0504   031D 60          		RTS	
+0505   031E             ;		
+0506   031E             ;       REPLACE PIECE ON CORRECT SQUARE
+0507   031E             ;		
+0508   031E A6 B0       RESET		LDX	PIECE      	; GET LOGAT
+0509   0320 B5 50       		LDA	BOARD,X        	; FOR PIECE
+0510   0322 85 B1       		STA	SQUARE       	; FROM BOARD
+0511   0324 60          		RTS	
+0512   0325             ;		
+0513   0325             ;		
+0514   0325             ;		
+0515   0325 20 4B 03    GENRM		JSR	MOVE          	; MAKE MOVE
+0516   0328 20 B2 02    GENR2		JSR	REVERSE      	; REVERSE BOARD
+0517   032B 20 09 02    		JSR	GNM          	; GENERATE MOVES
+0518   032E 20 B2 02    RUM		JSR	REVERSE   	; REVERSE BACK
+0519   0331             ;		
+0520   0331             ;       ROUTINE TO UNMAKE A MOVE MADE BY
+0521   0331             ;	  MOVE
+0522   0331             ;		
+0523   0331 BA          UMOVE		TSX			; UNMAKE MOVE
+0524   0332 86 B3       		STX	SP1
+0525   0334 A6 B2       		LDX	SP2           	; EXCHANGE
+0526   0336 9A          		TXS			; STACKS
+0527   0337 68          		PLA			; MOVEN
+0528   0338 85 B6       		STA	MOVEN
+0529   033A 68          		PLA			; CAPTURED
+0530   033B 85 B0       		STA	PIECE        	; PIECE
+0531   033D AA          		TAX	
+0532   033E 68          		PLA			; FROM SQUARE
+0533   033F 95 50       		STA	BOARD,X
+0534   0341 68          		PLA			; PIECE
+0535   0342 AA          		TAX	
+0536   0343 68          		PLA			; TO SOUARE
+0537   0344 85 B1       		STA	SQUARE
+0538   0346 95 50       		STA	BOARD,X
+0539   0348 4C 70 03    		JMP	STRV
+0540   034B             ;		
+0541   034B             ;       THIS ROUTINE MOVES .PIECE
+0542   034B             ;       TO .SQUARE, PARAMETERS
+0543   034B             ;       ARE SAVED IN A STACK TO UNMAKE
+0544   034B             ;       THE MOVE LATER
+0545   034B             ;		
+0546   034B BA          MOVE		TSX	
+0547   034C 86 B3       		STX	SP1          	; SWITCH
+0548   034E A6 B2       		LDX	SP2          	; STACKS
+0549   0350 9A          		TXS	
+0550   0351 A5 B1       		LDA	SQUARE
+0551   0353 48          		PHA			; TO SQUARE
+0552   0354 A8          		TAY	
+0553   0355 A2 1F       		LDX	#$1F
+0554   0357 D5 50       CHECK		CMP	BOARD,X        	; CHECK FOR
+0555   0359 F0 03       		BEQ	TAKE          	; CAPTURE
+0556   035B CA          		DEX	
+0557   035C 10 F9       		BPL	CHECK
+0558   035E A9 CC       TAKE		LDA	#$CC
+0559   0360 95 50       		STA	BOARD,X
+0560   0362 8A          		TXA			; CAPTURED
+0561   0363 48          		PHA			; PIECE
+0562   0364 A6 B0       		LDX	PIECE
+0563   0366 B5 50       		LDA	BOARD,X
+0564   0368 94 50       		STY	BOARD,X        	; FROM
+0565   036A 48          		PHA			; SQUARE
+0566   036B 8A          		TXA	
+0567   036C 48          		PHA			; PIECE
+0568   036D A5 B6       		LDA	MOVEN
+0569   036F 48          		PHA			; MOVEN
+0570   0370 BA          STRV		TSX	
+0571   0371 86 B2       		STX	SP2           	; SWITCH
+0572   0373 A6 B3       		LDX	SP1           	; STACKS
+0573   0375 9A          		TXS			; BACK
+0574   0376 60          		RTS	
+0575   0377             ;			
+0576   0377             ;       CONTINUATION OF SUB STRATGY
+0577   0377             ;       -CHECKS FOR CHECK OR CHECKMATE
+0578   0377             ;       AND ASSIGNS VALUE TO MOVE
+0579   0377             ;		
+0580   0377 A6 E4       CKMATE	        LDX	BMAXC         	; CAN BLK CAP
+0581   0379 E4 A0       		CPX	POINTS       	; MY KING?
+0582   037B D0 04       		BNE	NOCHEK	
+0583   037D A9 00       		LDA	#$00           	; GULP!
+0584   037F F0 0A       		BEQ	RETV          	; DUMB MOVE!
+0585   0381             ;		
+0586   0381 A6 E3       NOCHEK	LDX	BMOB         		; IS BLACK
+0587   0383 D0 06       		BNE	RETV          	; UNABLE TO
+0588   0385 A6 EE       		LDX	WMAXP        	; MOVE AND
+0589   0387 D0 02       		BNE	RETV          	; KING IN CH?
+0590   0389 A9 FF       		LDA	#$FF           	; YES! MATE
+0591   038B             ;		
+0592   038B A2 04       RETV		LDX	#$04            ; RESTORE
+0593   038D 86 B5       		STX	STATE        	; STATE=4
+0594   038F             ;		
+0595   038F             ;       THE VALUE OF THE MOVE (IN ACCU)
+0596   038F             ;       IS COMPARED TO THE BEST MOVE AND
+0597   038F             ;       REPLACES IT IF IT IS BETTER
+0598   038F             ;		
+0599   038F C5 FA       PUSH		CMP	BESTV         	; IS THIS BEST
+0600   0391 90 0C       		BCC	RETP          	; MOVE SO FAR?
+0601   0393 F0 0A       		BEQ	RETP
+0602   0395 85 FA       		STA	BESTV        	; YES!
+0603   0397 A5 B0       		LDA	PIECE        	; SAVE IT
+0604   0399 85 FB       		STA	BESTP
+0605   039B A5 B1       		LDA	SQUARE
+0606   039D 85 F9       		STA	BESTM        	; FLASH DISPLAY
+0607   039F 4C 1F 1F    RETP	        JMP     POUT            ; AND RTS
+0608   03A2             ;		
+0609   03A2             ;       MAIN PROGRAM TO PLAY CHESS
+0610   03A2             ;       PLAY FROM OPENING OR THINK
+0611   03A2             ;		
+0612   03A2 A6 DC       GO		LDX	OMOVE        	; OPENING?
+0613   03A4 10 17       		BPL	NOOPEN          ; -NO 
+0614   03A6 A5 F9       		LDA	DIS3         	; -YES WAS
+0615   03A8 D5 DC       		CMP	OPNING,X        ; OPPONENT'S
+0616   03AA D0 0F       		BNE	END            	; MOVE OK?
+0617   03AC CA          		DEX	
+0618   03AD B5 DC       		LDA	OPNING,X    	; GET NEXT
+0619   03AF 85 FB       		STA	DIS1         	; CANNED
+0620   03B1 CA          		DEX			; OPENING MOVE
+0621   03B2 B5 DC       		LDA	OPNING,X
+0622   03B4 85 F9       		STA	DIS3         	; DISPLAY IT
+0623   03B6 CA          		DEX	
+0624   03B7 86 DC       		STX	OMOVE        	; MOVE IT
+0625   03B9 D0 1A       		BNE	MV2            	; (JMP)
+0626   03BB             ;			
+0627   03BB 85 DC       END		STA	OMOVE        	; FLAG OPENING
+0628   03BD A2 0C       NOOPEN	        LDX	#$0C           	; FINISHED
+0629   03BF 86 B5       		STX	STATE        	; STATE=C
+0630   03C1 86 FA       		STX	BESTV        	; CLEAR BESTV
+0631   03C3 A2 14       		LDX	#$14           	; GENERATE P
+0632   03C5 20 02 02    		JSR	GNMX          	; MOVES
+0633   03C8             ;		
+0634   03C8 A2 04       		LDX	#$04           	; STATE=4
+0635   03CA 86 B5       		STX	STATE        	; GENERATE AND
+0636   03CC 20 00 02    		JSR	GNMZ          	; TEST AVAILABLE
+0637   03CF             ;	MOVES
+0638   03CF             ;		
+0639   03CF A6 FA       		LDX	BESTV        	; GET BEST MOVE
+0640   03D1 E0 0F       		CPX	#$0F           	; IF NONE
+0641   03D3 90 12       		BCC	MATE          	; OH OH!
+0642   03D5             ;		
+0643   03D5 A6 FB       MV2		LDX	BESTP        	; MOVE
+0644   03D7 B5 50       		LDA	BOARD,X         ; THE
+0645   03D9 85 FA       		STA	BESTV        	; BEST
+0646   03DB 86 B0       		STX	PIECE        	; MOVE
+0647   03DD A5 F9       		LDA	BESTM
+0648   03DF 85 B1       		STA	SQUARE       	; AND DISPLAY
+0649   03E1 20 4B 03    		JSR	MOVE           	; IT
+0650   03E4 4C 00 00    		JMP	CHESS
+0651   03E7             ;		
+0652   03E7 A9 FF       MATE		LDA	#$FF           	; RESIGN
+0653   03E9 60          		RTS			; OR STALEMATE
+0654   03EA             ;		
+0655   03EA             ;       SUBROUTINE TO ENTER THE
+0656   03EA             ;       PLAYER'S MOVE
+0657   03EA             ;		
+0658   03EA A2 04       DISMV		LDX	#$04           	; ROTATE
+0659   03EC 06 F9       DROL		ASL	DIS3          	; KEY
+0660   03EE 26 FA       		ROL	DIS2         	; INTO
+0661   03F0 CA          		DEX			; DISPLAY
+0662   03F1 D0 F9       		BNE	DROL		;
+0663   03F3 05 F9       		ORA	DIS3
+0664   03F5 85 F9       		STA	DIS3
+0665   03F7 85 B1       		STA	SQUARE
+0666   03F9 60          		RTS	
+0667   03FA             
+0668   03FA             ;
+0669   1780                              .org $1780
+0670   1780             ;
+0671   1780             ;		
+0672   1780             ;       THE FOLLOWING SUBROUTINE ASSIGNS
+0673   1780             ;       A VALUE TO THE MOVE UNDER
+0674   1780             ;       CONSIDERATION AND RETURNS IT IN
+0675   1780             ;	THE ACCUMULATOR
+0676   1780             ;		
+0677   1780             
+0678   1780 18          STRATGY CLC	
+0679   1781 A9 80       	LDA	#$80
+0680   1783 65 EB       	ADC	WMOB         	; PARAMETERS
+0681   1785 65 EC       	ADC	WMAXC        	; WITH WEIGHT
+0682   1787 65 ED       	ADC	WCC          	; OF 0.25
+0683   1789 65 E1       	ADC	WCAP1
+0684   178B 65 DF       	ADC	WCAP2
+0685   178D 38          	SEC	
+0686   178E E5 F0       	SBC	PMAXC
+0687   1790 E5 F1       	SBC	PCC
+0688   1792 E5 E2       	SBC	BCAP0
+0689   1794 E5 E0       	SBC	BCAP1
+0690   1796 E5 DE       	SBC	BCAP2
+0691   1798 E5 EF       	SBC	PMOB
+0692   179A E5 E3       	SBC	BMOB
+0693   179C B0 02       	BCS	POS           	; UNDERFLOW
+0694   179E A9 00       	LDA	#$00           	; PREVENTION
+0695   17A0 4A          POS	LSR A	
+0696   17A1 18          	CLC			; **************
+0697   17A2 69 40       	ADC	#$40
+0698   17A4 65 EC       	ADC	WMAXC       	; PARAMETERS
+0699   17A6 65 ED       	ADC	WCC         	; WITH WEIGHT
+0700   17A8 38          	SEC			; OF 0.5
+0701   17A9 E5 E4       	SBC	BMAXC
+0702   17AB 4A          	LSR A			; **************
+0703   17AC 18          	CLC	
+0704   17AD 69 90       	ADC	#$90
+0705   17AF 65 DD       	ADC	WCAP0       	; PARAMETERS
+0706   17B1 65 DD       	ADC	WCAP0       	; WITH WEIGHT
+0707   17B3 65 DD       	ADC	WCAP0       	; OF 1.0
+0708   17B5 65 DD       	ADC	WCAP0
+0709   17B7 65 E1       	ADC	WCAP1
+0710   17B9 38          	SEC			; [UNDER OR OVER-
+0711   17BA E5 E4       	SBC	BMAXC        	; FLOW MAY OCCUR
+0712   17BC E5 E4       	SBC	BMAXC        	; FROM THIS
+0713   17BE E5 E5       	SBC	BCC          	; SECTION]
+0714   17C0 E5 E5       	SBC	BCC
+0715   17C2 E5 E0       	SBC	BCAP1
+0716   17C4 A6 B1       	LDX	SQUARE      	; ***************
+0717   17C6 E0 33       	CPX	#$33
+0718   17C8 F0 16       	BEQ	POSN         	; POSITION
+0719   17CA E0 34       	CPX	#$34           	; BONUS FOR
+0720   17CC F0 12       	BEQ	POSN         	; MOVE TO
+0721   17CE E0 22       	CPX	#$22           	; CENTRE
+0722   17D0 F0 0E       	BEQ	POSN           	;    OR
+0723   17D2 E0 25       	CPX	#$25           	; OUT OF
+0724   17D4 F0 0A       	BEQ	POSN         	; BACK RANK
+0725   17D6 A6 B0       	LDX	PIECE
+0726   17D8 F0 09       	BEQ	NOPOSN
+0727   17DA B4 50       	LDY	BOARD,X
+0728   17DC C0 10       	CPY	#$10
+0729   17DE 10 03       	BPL	NOPOSN
+0730   17E0 18          POSN	CLC
+0731   17E1 69 02       	ADC	#$02
+0732   17E3 4C 77 03    NOPOSN	JMP	CKMATE       	; CONTINUE
+0733   17E6             
+0734   17E6             ;
+0735   17E6             ;
+0736   17E6             ; end of file
+0737   17E6             ;
+0738   17E6                             .END
+
+ptasm: Number of errors = 0
+
+Label        Value      Label        Value      Label        Value
+------------------      ------------------      ------------------
+AGNN          0255      AGNR          023F      BCAP0         00E2
+BCAP1         00E0      BCAP2         00DE      BCC           00E5
+BESTM         00F9      BESTP         00FB      BESTV         00FA
+BISHOP        0246      BK            0060      BMAXC         00E4
+BMAXP         00E6      BMOB          00E3      BOARD         0050
+CC            00E5      CHECK         0357      CHESS         0000
+CHKCHK        02F5      CKMATE        0377      CLDSP         0039
+CLEAR         0204      CMOVE         02CA      COUNT         00DE
+COUNTS        0104      DIS1          00FB      DIS2          00FA
+DIS3          00F9      DISMV         03EA      DISP          019D
+DROL          03EC      ELOOP         011E      END           03BB
+ERROR         01AC      ETC           02B4      FOUN          0126
+FOUNX         017F      GENR2         0328      GENRM         0325
+GETKEY        1F6A      GNM           0209      GNMX          0202
+GNMZ          0200      GO            03A2      HERE          01A8
+ILL           02AC      ILL1          0296      ILLEGAL       0319
+INCHEK        00B4      INPUT         0196      JANUS         0100
+KING          022D      KNIGHT        0251      LESS          0131
+LINE          029C      LOOP          02DB      LOOPX         0175
+MATE          03E7      MAXC          00E4      MOB           00E3
+MOVE          034B      MOVEN         00B6      MOVEX         008F
+MV2           03D5      NEWP          020D      NEX           0212
+NO            02EC      NOCAP         0138      NOCHEK        0381
+NOCOUNT       0160      NOGO          0041      NOMAX         0188
+NOMV          004B      NOOPEN        03BD      NOPOSN        17E3
+NOQ           0118      NOREV         0032      NOSET         0027
+OLDKY         00F3      OMOVE         00DC      ON4           013F
+OPNING        00DC      OUT           0008      OVER          0110
+OVL           02A3      P1            0264      P2            026E
+P3            0279      PAWN          0260      PCAP          00E6
+PCC           00F1      PCP           00F2      PIECE         00B0
+PMAXC         00F0      PMOB          00EF      POINTS        00A0
+POS           17A0      POSN          17E0      POUT          1F1F
+PUSH          038F      QUEEN         0234      RESET         031E
+RETJ          016E      RETL          0315      RETP          039F
+RETV          038B      REV           00B7      REVERSE       02B2
+ROOK          023B      RUM           032E      SEARCH        019F
+SETW          0070      SNGMV         028E      SP1           00B3
+SP2           00B2      SPX           02ED      SQUARE        00B1
+STATE         00B5      STRATGY       1780      STRV          0370
+TAKE          035E      TREE          016F      UMOVE         0331
+UPTREE        0193      WCAP0         00DD      WCAP1         00E1
+WCAP2         00DF      WCC           00ED      WHSET         001A
+WMAXC         00EC      WMAXP         00EE      WMOB          00EB
+XMAXC         00E8      XRT           013E
