@@ -4,7 +4,7 @@ This a  chess playing program for the KIM-1 computer.
 Written by Peter Jennings, Micro-Ware Ltd. 1977
 
 # license
-© This copy of the  MICROCHESS  program   and  documentation  is
+Â© This copy of the  MICROCHESS  program   and  documentation  is
   provided  for the personal use and enjoyment of the purchaser.
   Reproduction  by  any  means  is  prohibited.   Use   of   the
   MICROCHESS  programs,  or any part thereof, for the purpose of
@@ -14,7 +14,6 @@ Written by Peter Jennings, Micro-Ware Ltd. 1977
 
 ![front](microchess.jpg)
 ![cassette](microchesscassette.jpg)
-
   
   MicroChess was originally conceived as a program which would play chess
 using only a minimum hobbyist microcomputer system.  The program designed
@@ -31,3 +30,11 @@ The program has been carefully designed to allow the average user to expand
 or modify the basic package to suit the requirements of his particular
 system configuration, or to experiment with his own ideas for improvement
 of the playing strategy.
+
+# Contents
+
+- original and recreated manual 
+- original source and binary
+- article on an update
+- Elektor JUNIOR version
+- MICROCHESS for the VT100: play MICROCHESS on a VT100 compatoible terminal connected to the TTY KIM-1 
