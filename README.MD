@@ -3,7 +3,7 @@
 This a  chess playing program for the KIM-1 computer. 
 Written by Peter Jennings, Micro-Ware Ltd. 1977
 
-# license
+# License
 © This copy of the  MICROCHESS  program   and  documentation  is
   provided  for the personal use and enjoyment of the purchaser.
   Reproduction  by  any  means  is  prohibited.   Use   of   the
@@ -37,7 +37,7 @@ of the playing strategy.
 - original source and binary
 - article and updated source and binary on an speed and strategy update
 - Elektor JUNIOR version
-- MICROCHESS for the VT100: play MICROCHESS on a VT100 compatoible terminal connected to the TTY KIM-1 
+- MICROCHESS for the VT100: play MICROCHESS on a VT100 compatible terminal connected to the TTY KIM-1 
 
 ![screenshot](https://github.com/HansOtten/MICROCHESS/blob/main/Microchess%20for%20VT100/MCHESSVTscreen.png)
 
