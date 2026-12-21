@@ -38,3 +38,6 @@ of the playing strategy.
 - article and updated source and binary on an speed and strategy update
 - Elektor JUNIOR version
 - MICROCHESS for the VT100: play MICROCHESS on a VT100 compatoible terminal connected to the TTY KIM-1 
+
+![screenshot](https://github.com/HansOtten/MICROCHESS/blob/main/Microchess%20for%20VT100/MCHESSVTscreen.png)
+
